@@ -497,6 +497,13 @@ export class InteractiveObjectSystem {
         hit.onDragStart(pointer.x, pointer.y);
         this.draggedObject = hit;
       } else {
+        if (
+          hit.moveCost > 0 &&
+          callbacks.canSpendMove &&
+          !callbacks.canSpendMove(hit.moveCost)
+        ) {
+          return;
+        }
         const acted = hit.onClick(callbacks);
         if (acted && callbacks.onAction) {
           callbacks.onAction(hit);

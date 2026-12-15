@@ -343,16 +343,16 @@ export class EngineWorld {
 
     // 1. Governor Control Deck pointer interaction
     this.governorControl?.handlePointer(pointer, {
+      canSpendMove: (cost) => this.hasMovesRemaining(cost),
       onGovernorCommit: (notchIndex, drive) => {
         if (!this.consumeMove(1)) {
-          // Revert if out of moves
           this.governorControl.setNotchIndex(this.governorControl._dragStartNotch);
           return;
         }
         this.eventBus.emit(EVENTS.GOVERNOR_CHANGED, { notchIndex, drive });
       },
       onRatioShift: () => {
-        if (!this.consumeMove(1)) return;
+        this.consumeMove(1);
       },
       onClutchToggle: () => {
         this.consumeMove(1);
@@ -383,6 +383,7 @@ export class EngineWorld {
     // 4. Interactive objects (WindValve, ClutchSwitch, StoneBumper)
     if (!clickingGovernor && !this.canopy.hoveredPad) {
       this.objects.handlePointer(pointer, {
+        canSpendMove: (cost) => this.hasMovesRemaining(cost),
         onAction: (obj) => {
           if (obj.moveCost > 0 && !this.consumeMove(obj.moveCost)) {
             return;

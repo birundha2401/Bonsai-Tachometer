@@ -88,14 +88,18 @@ export class GovernorControl {
    * Handle mouse hover, click, and drag interactions on the governor deck.
    * Commits move consumption only when a notch, ratio, or clutch actually changes.
    */
-  handlePointer(pointer, { onGovernorCommit, onRatioShift, onClutchToggle } = {}) {
+  handlePointer(pointer, { canSpendMove, onGovernorCommit, onRatioShift, onClutchToggle } = {}) {
     if (this.draggingSlider) {
       if (pointer.isDown) {
         this.setNotchIndex(this._notchFromPointerX(pointer.x));
       } else {
         this.draggingSlider = false;
-        if (this.notchIndex !== this._dragStartNotch && onGovernorCommit) {
-          onGovernorCommit(this.notchIndex, this.getNotchValue());
+        if (this.notchIndex !== this._dragStartNotch) {
+          if (canSpendMove && !canSpendMove(1)) {
+            this.setNotchIndex(this._dragStartNotch);
+          } else if (onGovernorCommit) {
+            onGovernorCommit(this.notchIndex, this.getNotchValue());
+          }
         }
       }
       return;
@@ -126,18 +130,22 @@ export class GovernorControl {
     if (!pointer.justPressed || !this.hoveredControl) return;
 
     if (this.hoveredControl === 'slider') {
+      if (canSpendMove && !canSpendMove(1)) return;
       this.draggingSlider = true;
       this._dragStartNotch = this.notchIndex;
       this.setNotchIndex(this._notchFromPointerX(pointer.x));
     } else if (this.hoveredControl === 'ratioDown') {
+      if (canSpendMove && !canSpendMove(1)) return;
       if (this.targetShaft?.stepGearRatio(-1) && onRatioShift) {
         onRatioShift(this.targetShaft.gearRatio);
       }
     } else if (this.hoveredControl === 'ratioUp') {
+      if (canSpendMove && !canSpendMove(1)) return;
       if (this.targetShaft?.stepGearRatio(1) && onRatioShift) {
         onRatioShift(this.targetShaft.gearRatio);
       }
     } else if (this.hoveredControl === 'clutch') {
+      if (canSpendMove && !canSpendMove(1)) return;
       if (this.targetShaft) {
         this.targetShaft.engaged = !this.targetShaft.engaged;
         if (onClutchToggle) {
