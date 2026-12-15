@@ -3,7 +3,7 @@ import { TerraceRenderer } from './TerraceRenderer.js';
 
 /**
  * Main render pipeline coordinating CanvasManager, TerraceRenderer,
- * and state-aware stage shell rendering.
+ * EngineWorld entities, and state-specific stage overlays.
  */
 export class Renderer {
   /**
@@ -18,7 +18,7 @@ export class Renderer {
   /**
    * Advance purely visual/ambient rendering state.
    * @param {number} dt
-   * @param {import('../config/levels.js').LEVEL_MANIFEST[number]} activeLevel
+   * @param {Object} activeLevel
    */
   update(dt, activeLevel) {
     const wind = activeLevel?.ambiance?.windIntensity ?? 0.35;
@@ -26,64 +26,75 @@ export class Renderer {
   }
 
   /**
-   * Render one frame in logical 1280x720 coordinates.
+   * Render one frame in logical 1280x720 coordinates with interpolation alpha.
    * @param {{
+   *   alpha?: number,
    *   elapsedSec: number,
    *   gameState: import('../core/GameState.js').GameState,
    *   activeLevel: Object,
+   *   world?: import('../engine/EngineWorld.js').EngineWorld,
    * }} frame
    */
-  render({ elapsedSec, gameState, activeLevel }) {
+  render({ alpha = 1, elapsedSec, gameState, activeLevel, world }) {
     this.canvasManager.beginFrame();
     const ctx = this.ctx;
+
+    const primaryFw = world?.flywheels?.getPrimary();
+    const tachometerRatio = primaryFw ? primaryFw.getNormalizedSpeed() : 0;
+    const tachometerRpm = primaryFw ? primaryFw.getRpm() : 0;
 
     this.terrace.render(ctx, {
       elapsedSec,
       ambiance: activeLevel?.ambiance,
+      tachometerRatio,
+      tachometerRpm,
     });
 
-    if (gameState.is(GAME_STATES.STAGE_READY)) {
-      this._renderStageBlueprintPlaque(ctx, activeLevel);
+    const showWorld =
+      world &&
+      (gameState.is(GAME_STATES.PLAYING) ||
+        gameState.is(GAME_STATES.PAUSED) ||
+        gameState.is(GAME_STATES.WON) ||
+        gameState.is(GAME_STATES.LOST));
+
+    if (showWorld) {
+      world.render(ctx, alpha);
+      this._renderWorkbenchBanner(ctx, activeLevel);
     }
   }
 
-  /**
-   * Minimalist in-canvas stage plaque when viewing an active stage shell.
-   * Confirms level/state architecture without implementing gameplay mechanics.
-   */
-  _renderStageBlueprintPlaque(ctx, level) {
+  _renderWorkbenchBanner(ctx, level) {
     if (!level) return;
 
-    const cardW = 460;
-    const cardH = 104;
+    const cardW = 470;
+    const cardH = 62;
     const x = (this.canvasManager.logicalWidth - cardW) / 2;
-    const y = 32;
+    const y = 20;
 
     ctx.save();
-    ctx.fillStyle = 'rgba(247, 242, 230, 0.9)';
-    ctx.strokeStyle = 'rgba(125, 91, 59, 0.45)';
-    ctx.lineWidth = 1.5;
-
-    this._roundRect(ctx, x, y, cardW, cardH, 12);
+    ctx.fillStyle = 'rgba(247, 242, 230, 0.88)';
+    ctx.strokeStyle = 'rgba(125, 91, 59, 0.42)';
+    ctx.lineWidth = 1.4;
+    this._roundRect(ctx, x, y, cardW, cardH, 10);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = '#7d5b3b';
-    ctx.font = '700 12px Consolas, monospace';
+    ctx.fillStyle = '#242b24';
+    ctx.font = '700 15px Georgia, serif';
     ctx.textAlign = 'center';
     ctx.fillText(
-      `${level.code}  ·  ${level.tier.toUpperCase()}  ·  SCALE ${level.difficultyScale.toFixed(2)}×`,
+      `${level.code} · ${level.title} — Engine Calibration Rig`,
       x + cardW / 2,
-      y + 28
+      y + 26
     );
 
-    ctx.fillStyle = '#242b24';
-    ctx.font = '700 22px Georgia, serif';
-    ctx.fillText(level.title, x + cardW / 2, y + 58);
-
     ctx.fillStyle = '#5a6358';
-    ctx.font = '500 13px "Segoe UI", sans-serif';
-    ctx.fillText('Stage Shell Ready — Gameplay Mechanics & Entities Pending', x + cardW / 2, y + 84);
+    ctx.font = '500 11.5px "Segoe UI", sans-serif';
+    ctx.fillText(
+      'A/D or Arrow Keys: Spin · Click Valve/Clutch · Drag Stone for Collision Test',
+      x + cardW / 2,
+      y + 46
+    );
     ctx.restore();
   }
 

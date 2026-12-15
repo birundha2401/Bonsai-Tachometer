@@ -1,18 +1,20 @@
-import { EVENTS, GAME_STATES } from '../config/constants.js';
+import { EVENTS, GAME_STATES, VALID_TRANSITIONS } from '../config/constants.js';
 
 /**
- * Central state machine managing high-level application and game flow states.
- * Supports lifecycle callbacks (`onEnter`, `onExit`) for clean transitions.
+ * Central state machine managing game flow states:
+ * menu, level_select, playing, paused, won, and lost.
  */
 export class GameState {
   /**
    * @param {import('./EventBus.js').EventBus} eventBus
+   * @param {string} [initialState]
    */
-  constructor(eventBus) {
+  constructor(eventBus, initialState = GAME_STATES.MENU) {
     this.eventBus = eventBus;
-    this.current = GAME_STATES.BOOT;
+    this.current = initialState;
     this.previous = null;
     this.elapsedInState = 0;
+    this.outcome = null;
 
     /** @type {Map<string, { onEnter?: Function, onExit?: Function }>} */
     this.handlers = new Map();
@@ -28,12 +30,29 @@ export class GameState {
   }
 
   /**
-   * Transition to a target state if different from current.
+   * Check whether a transition from current state to nextState is allowed.
+   * @param {string} nextState
+   * @returns {boolean}
+   */
+  canTransition(nextState) {
+    if (this.current === nextState) return false;
+    const allowed = VALID_TRANSITIONS[this.current];
+    if (!allowed) return true;
+    return allowed.includes(nextState);
+  }
+
+  /**
+   * Transition to a target state if valid (or forced).
    * @param {string} nextState
    * @param {Record<string, *>} [context]
+   * @param {{ force?: boolean }} [options]
+   * @returns {boolean}
    */
-  transition(nextState, context = {}) {
-    if (this.current === nextState) return;
+  transition(nextState, context = {}, { force = false } = {}) {
+    if (this.current === nextState) return false;
+    if (!force && !this.canTransition(nextState)) {
+      return false;
+    }
 
     const prevHandler = this.handlers.get(this.current);
     if (prevHandler?.onExit) {
@@ -43,6 +62,10 @@ export class GameState {
     this.previous = this.current;
     this.current = nextState;
     this.elapsedInState = 0;
+    this.outcome =
+      nextState === GAME_STATES.WON || nextState === GAME_STATES.LOST
+        ? { state: nextState, reason: context.reason || '', ...context }
+        : null;
 
     const nextHandler = this.handlers.get(this.current);
     if (nextHandler?.onEnter) {
@@ -54,6 +77,7 @@ export class GameState {
       previous: this.previous,
       context,
     });
+    return true;
   }
 
   /**
@@ -66,5 +90,9 @@ export class GameState {
 
   is(state) {
     return this.current === state;
+  }
+
+  isPlayable() {
+    return this.current === GAME_STATES.PLAYING;
   }
 }

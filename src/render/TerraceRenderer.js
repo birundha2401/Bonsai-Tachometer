@@ -66,9 +66,14 @@ export class TerraceRenderer {
   /**
    * Render complete terrace backdrop and subtle atmospheric elements.
    * @param {CanvasRenderingContext2D} ctx
-   * @param {{ elapsedSec: number, ambiance?: { skyTint?: string, windIntensity?: number, moteCount?: number } }} options
+   * @param {{
+   *   elapsedSec: number,
+   *   ambiance?: { skyTint?: string, windIntensity?: number, moteCount?: number },
+   *   tachometerRatio?: number,
+   *   tachometerRpm?: number,
+   * }} options
    */
-  render(ctx, { elapsedSec, ambiance = {} }) {
+  render(ctx, { elapsedSec, ambiance = {}, tachometerRatio = 0, tachometerRpm = 0 }) {
     const tint = ambiance.skyTint || 'morning';
     const wind = ambiance.windIntensity ?? 0.35;
     const moteCount = Math.min(this.motes.length, ambiance.moteCount ?? 18);
@@ -82,7 +87,7 @@ export class TerraceRenderer {
     this._drawLanternGlow(ctx, elapsedSec);
     this._drawBonsaiTree(ctx, elapsedSec, wind);
     this._drawMotes(ctx, moteCount, elapsedSec);
-    this._drawTachometerMotif(ctx, elapsedSec);
+    this._drawTachometerMotif(ctx, elapsedSec, tachometerRatio, tachometerRpm);
   }
 
   _buildStaticTerraceCache(tint) {
@@ -353,13 +358,14 @@ export class TerraceRenderer {
   }
 
   /**
-   * Passive brass-and-washi tachometer instrument bezel in the bottom-left foreground.
-   * Serves strictly as visual framing; active needle physics/mechanics are not implemented yet.
+   * Brass-and-washi tachometer dial in the bottom-left foreground.
+   * Mirrors the live primary flywheel RPM ratio smoothly.
    */
-  _drawTachometerMotif(ctx, elapsedSec) {
+  _drawTachometerMotif(ctx, elapsedSec, ratio = 0, rpm = 0) {
     const cx = 132;
     const cy = 610;
     const radius = 64;
+    const clampedRatio = Math.max(0, Math.min(1, ratio));
 
     ctx.save();
     // Bezel shadow
@@ -380,7 +386,7 @@ export class TerraceRenderer {
     ctx.arc(cx, cy, radius - 3, 0, Math.PI * 2);
     ctx.fill();
 
-    // Dial tick marks (240° sweep)
+    // Dial tick marks (240 deg sweep)
     const startAngle = Math.PI * 0.78;
     const endAngle = Math.PI * 2.22;
     const ticks = 12;
@@ -397,28 +403,29 @@ export class TerraceRenderer {
       ctx.stroke();
     }
 
-    // Idle resting needle with micro ambient tremor
-    const restAngle = startAngle + 0.14 + Math.sin(elapsedSec * 1.5) * 0.015;
+    // Live needle angle driven by flywheel speed + subtle idle tremor
+    const sweepAngle = startAngle + (endAngle - startAngle) * clampedRatio;
+    const needleAngle = sweepAngle + Math.sin(elapsedSec * 1.5) * 0.012;
     ctx.strokeStyle = '#b85a42';
     ctx.lineWidth = 2.6;
     ctx.beginPath();
     ctx.moveTo(cx, cy);
     ctx.lineTo(
-      cx + Math.cos(restAngle) * (radius - 16),
-      cy + Math.sin(restAngle) * (radius - 16)
+      cx + Math.cos(needleAngle) * (radius - 16),
+      cy + Math.sin(needleAngle) * (radius - 16)
     );
     ctx.stroke();
 
-    // Center cap + G1521 stamp
+    // Center cap + live RPM readout
     ctx.fillStyle = TERRACE_PALETTE.inkDark;
     ctx.beginPath();
     ctx.arc(cx, cy, 5.5, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = 'rgba(35, 42, 35, 0.7)';
-    ctx.font = '600 9px Consolas, monospace';
+    ctx.fillStyle = 'rgba(35, 42, 35, 0.78)';
+    ctx.font = '700 9px Consolas, monospace';
     ctx.textAlign = 'center';
-    ctx.fillText('G1521', cx, cy + 28);
+    ctx.fillText(`${Math.round(rpm)} RPM`, cx, cy + 28);
     ctx.restore();
   }
 }

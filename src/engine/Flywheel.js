@@ -1,0 +1,293 @@
+import { PHYSICS, TERRACE_PALETTE } from '../config/constants.js';
+import { clamp, pointInCircle } from '../physics/Collision.js';
+
+/**
+ * Reusable Flywheel entity representing a rotational inertia wheel on the bonsai terrace.
+ * Tracks angular velocity, RPM, smooth interpolated angle, and collision bounds.
+ */
+export class Flywheel {
+  /**
+   * @param {{
+   *   id: string,
+   *   label?: string,
+   *   x: number,
+   *   y: number,
+   *   radius?: number,
+   *   inertia?: number,
+   *   damping?: number,
+   *   maxRpm?: number,
+   *   initialRpm?: number,
+   *   isPrimary?: boolean,
+   *   collidable?: boolean,
+   *   spokeCount?: number,
+   * }} config
+   */
+  constructor(config) {
+    this.id = config.id;
+    this.label = config.label || config.id;
+    this.x = config.x;
+    this.y = config.y;
+    this.radius = config.radius ?? 56;
+    this.inertia = Math.max(0.2, config.inertia ?? 1.0);
+    this.damping = config.damping ?? PHYSICS.DEFAULT_DAMPING;
+    this.maxRpm = config.maxRpm ?? 300;
+    this.isPrimary = Boolean(config.isPrimary);
+    this.collidable = config.collidable ?? true;
+    this.spokeCount = config.spokeCount ?? 5;
+
+    const initialOmega = (config.initialRpm ?? 0) * PHYSICS.RAD_S_PER_RPM;
+    this.angularVelocity = initialOmega;
+    this.angle = 0;
+    this.prevAngle = 0;
+    this.pendingTorque = 0;
+
+    this.isHovered = false;
+    this.isSelected = false;
+    this.collisionFlash = 0;
+  }
+
+  getMaxOmega() {
+    return this.maxRpm * PHYSICS.RAD_S_PER_RPM;
+  }
+
+  /** Unsigned speed in revolutions per minute. */
+  getRpm() {
+    return Math.abs(this.angularVelocity) * PHYSICS.RPM_PER_RAD_S;
+  }
+
+  /** Signed velocity in revolutions per minute (+CW, -CCW). */
+  getSignedRpm() {
+    return this.angularVelocity * PHYSICS.RPM_PER_RAD_S;
+  }
+
+  /** Normalized speed ratio [0..1] against maxRpm. */
+  getNormalizedSpeed() {
+    return clamp(this.getRpm() / Math.max(1, this.maxRpm), 0, 1);
+  }
+
+  /** Set angular velocity directly from an RPM value. */
+  setRpm(rpm) {
+    const maxOmega = this.getMaxOmega();
+    this.angularVelocity = clamp(rpm * PHYSICS.RAD_S_PER_RPM, -maxOmega, maxOmega);
+  }
+
+  /** Accumulate rotational torque (N·m equivalent) to apply on next physics step. */
+  applyTorque(torque) {
+    this.pendingTorque += torque;
+  }
+
+  /** Apply an immediate rotational impulse scaled by inertia. */
+  applyAngularImpulse(impulse) {
+    const maxOmega = this.getMaxOmega();
+    this.angularVelocity = clamp(
+      this.angularVelocity + impulse / this.inertia,
+      -maxOmega,
+      maxOmega
+    );
+  }
+
+  /** Advance rotational integration by fixed timestep dt (seconds). */
+  step(dt) {
+    this.prevAngle = this.angle;
+
+    if (this.pendingTorque !== 0) {
+      this.angularVelocity += (this.pendingTorque / this.inertia) * dt;
+      this.pendingTorque = 0;
+    }
+
+    // Exponential damping for stable framerate-independent decay
+    const dampingFactor = Math.exp(-this.damping * dt);
+    this.angularVelocity *= dampingFactor;
+
+    if (Math.abs(this.angularVelocity) < PHYSICS.MIN_ANGULAR_VELOCITY) {
+      this.angularVelocity = 0;
+    }
+
+    const maxOmega = this.getMaxOmega();
+    this.angularVelocity = clamp(this.angularVelocity, -maxOmega, maxOmega);
+
+    this.angle += this.angularVelocity * dt;
+    if (this.collisionFlash > 0) {
+      this.collisionFlash = Math.max(0, this.collisionFlash - dt * 3);
+    }
+  }
+
+  getInterpolatedAngle(alpha = 1) {
+    return this.prevAngle + (this.angle - this.prevAngle) * alpha;
+  }
+
+  containsPoint(px, py) {
+    return pointInCircle(px, py, { x: this.x, y: this.y, radius: this.radius });
+  }
+
+  getCollisionShape() {
+    return {
+      type: 'circle',
+      x: this.x,
+      y: this.y,
+      radius: this.radius,
+    };
+  }
+
+  onCollision() {
+    this.collisionFlash = 1;
+  }
+
+  render(ctx, alpha = 1) {
+    const drawAngle = this.getInterpolatedAngle(alpha);
+    const speedRatio = this.getNormalizedSpeed();
+    const { x, y, radius } = this;
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Subtle ground shadow
+    ctx.fillStyle = 'rgba(22, 26, 20, 0.28)';
+    ctx.beginPath();
+    ctx.arc(3, 6, radius + 3, 0, PHYSICS.TWO_PI);
+    ctx.fill();
+
+    // Hover / selection / primary aura
+    if (this.isSelected || this.isHovered || this.collisionFlash > 0) {
+      ctx.strokeStyle =
+        this.collisionFlash > 0
+          ? `rgba(218, 102, 72, ${0.5 + 0.5 * this.collisionFlash})`
+          : this.isSelected
+            ? 'rgba(230, 180, 92, 0.92)'
+            : 'rgba(108, 156, 88, 0.78)';
+      ctx.lineWidth = this.isSelected ? 4 : 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, radius + 7, 0, PHYSICS.TWO_PI);
+      ctx.stroke();
+    }
+
+    // Speed arc indicator around rim
+    if (speedRatio > 0.02) {
+      ctx.strokeStyle = speedRatio > 0.78 ? TERRACE_PALETTE.copper : TERRACE_PALETTE.mossBright;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, radius + 11, -Math.PI * 0.5, -Math.PI * 0.5 + PHYSICS.TWO_PI * speedRatio);
+      ctx.stroke();
+    }
+
+    // Outer brass rim
+    ctx.fillStyle = TERRACE_PALETTE.brassRim;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, PHYSICS.TWO_PI);
+    ctx.fill();
+
+    // Inner recessed stone-slate ring
+    ctx.fillStyle = '#2d3732';
+    ctx.beginPath();
+    ctx.arc(0, 0, radius - 9, 0, PHYSICS.TWO_PI);
+    ctx.fill();
+
+    // Rotating cedar spokes + brass notch markers
+    ctx.save();
+    ctx.rotate(drawAngle);
+
+    ctx.strokeStyle = TERRACE_PALETTE.hinokiLight;
+    ctx.lineWidth = Math.max(4, radius * 0.12);
+    ctx.lineCap = 'round';
+    for (let i = 0; i < this.spokeCount; i++) {
+      const theta = (i / this.spokeCount) * PHYSICS.TWO_PI;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(theta) * (radius - 10), Math.sin(theta) * (radius - 10));
+      ctx.stroke();
+    }
+
+    // Reference marker dot on spoke 0 for clear rotational readability
+    ctx.fillStyle = TERRACE_PALETTE.brassBright;
+    ctx.beginPath();
+    ctx.arc(radius - 15, 0, 4.5, 0, PHYSICS.TWO_PI);
+    ctx.fill();
+    ctx.restore();
+
+    // Center hub cap
+    ctx.fillStyle = this.isPrimary ? TERRACE_PALETTE.copper : TERRACE_PALETTE.hinokiDark;
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(10, radius * 0.24), 0, PHYSICS.TWO_PI);
+    ctx.fill();
+
+    ctx.fillStyle = TERRACE_PALETTE.brassFace;
+    ctx.beginPath();
+    ctx.arc(0, 0, 4.5, 0, PHYSICS.TWO_PI);
+    ctx.fill();
+
+    // Label + RPM readout tag below wheel
+    ctx.fillStyle = 'rgba(35, 42, 35, 0.84)';
+    ctx.font = '700 11px Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(`${this.label} · ${Math.round(this.getRpm())} RPM`, 0, radius + 24);
+
+    ctx.restore();
+  }
+}
+
+/**
+ * Manages all Flywheel entities in the active world.
+ */
+export class FlywheelSystem {
+  constructor() {
+    /** @type {Flywheel[]} */
+    this.flywheels = [];
+  }
+
+  clear() {
+    this.flywheels = [];
+  }
+
+  /** @param {Flywheel | Object} flywheelOrConfig */
+  add(flywheelOrConfig) {
+    const fw =
+      flywheelOrConfig instanceof Flywheel
+        ? flywheelOrConfig
+        : new Flywheel(flywheelOrConfig);
+    this.flywheels.push(fw);
+    return fw;
+  }
+
+  remove(id) {
+    this.flywheels = this.flywheels.filter((fw) => fw.id !== id);
+  }
+
+  getById(id) {
+    return this.flywheels.find((fw) => fw.id === id) || null;
+  }
+
+  getAll() {
+    return this.flywheels;
+  }
+
+  getPrimary() {
+    return this.flywheels.find((fw) => fw.isPrimary) || this.flywheels[0] || null;
+  }
+
+  setPrimary(id) {
+    for (const fw of this.flywheels) {
+      fw.isPrimary = fw.id === id;
+    }
+  }
+
+  pickAt(x, y) {
+    for (let i = this.flywheels.length - 1; i >= 0; i--) {
+      if (this.flywheels[i].containsPoint(x, y)) {
+        return this.flywheels[i];
+      }
+    }
+    return null;
+  }
+
+  update(dt) {
+    for (const fw of this.flywheels) {
+      fw.step(dt);
+    }
+  }
+
+  render(ctx, alpha = 1) {
+    for (const fw of this.flywheels) {
+      fw.render(ctx, alpha);
+    }
+  }
+}

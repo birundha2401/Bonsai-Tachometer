@@ -1,10 +1,9 @@
 /**
  * Progressive 5-level architecture for G1521-Bonsai Tachometer.
  *
- * NOTE: Gameplay mechanics, puzzle rules, and entity layouts are intentionally
- * omitted at this stage (`implemented: false`, `mechanics: null`, `layout: null`).
- * Each entry defines the structural metadata, visual ambiance preset, and
- * progression parameters ready for future stage implementation.
+ * NOTE: Complete levels and puzzle layouts are intentionally deferred (`implemented: false`,
+ * `layout: null`). Each entry defines structural metadata, move budget, target tachometer
+ * range placeholders, and terrace ambiance presets for the core engine.
  */
 
 export const LEVEL_MANIFEST = Object.freeze([
@@ -13,8 +12,10 @@ export const LEVEL_MANIFEST = Object.freeze([
     code: 'S-01',
     title: 'Morning Sprout',
     tier: 'Tier I · Calm',
-    summary: 'Introductory terrace calibration slot. Single-focus pace.',
+    summary: 'Introductory terrace calibration slot. Generous move budget.',
     difficultyScale: 1.0,
+    moveBudget: 12,
+    targetRpmBand: { min: 110, max: 160 },
     unlockedByDefault: true,
     implemented: false,
     ambiance: {
@@ -22,7 +23,6 @@ export const LEVEL_MANIFEST = Object.freeze([
       windIntensity: 0.25,
       moteCount: 16,
     },
-    mechanics: null,
     layout: null,
   },
   {
@@ -32,6 +32,8 @@ export const LEVEL_MANIFEST = Object.freeze([
     tier: 'Tier II · Steady',
     summary: 'Secondary terrace slot introducing rhythmic variation.',
     difficultyScale: 1.25,
+    moveBudget: 10,
+    targetRpmBand: { min: 140, max: 190 },
     unlockedByDefault: true,
     implemented: false,
     ambiance: {
@@ -39,7 +41,6 @@ export const LEVEL_MANIFEST = Object.freeze([
       windIntensity: 0.42,
       moteCount: 22,
     },
-    mechanics: null,
     layout: null,
   },
   {
@@ -47,8 +48,10 @@ export const LEVEL_MANIFEST = Object.freeze([
     code: 'S-03',
     title: 'Stone Lantern',
     tier: 'Tier III · Focused',
-    summary: 'Mid-terrace slot reserved for layered timing interactions.',
+    summary: 'Mid-terrace slot reserved for coupled shaft transmission.',
     difficultyScale: 1.55,
+    moveBudget: 9,
+    targetRpmBand: { min: 165, max: 210 },
     unlockedByDefault: true,
     implemented: false,
     ambiance: {
@@ -56,7 +59,6 @@ export const LEVEL_MANIFEST = Object.freeze([
       windIntensity: 0.58,
       moteCount: 28,
     },
-    mechanics: null,
     layout: null,
   },
   {
@@ -66,6 +68,8 @@ export const LEVEL_MANIFEST = Object.freeze([
     tier: 'Tier IV · Brisk',
     summary: 'Advanced raked-sand courtyard slot with tighter tolerances.',
     difficultyScale: 1.85,
+    moveBudget: 8,
+    targetRpmBand: { min: 190, max: 230 },
     unlockedByDefault: true,
     implemented: false,
     ambiance: {
@@ -73,7 +77,6 @@ export const LEVEL_MANIFEST = Object.freeze([
       windIntensity: 0.76,
       moteCount: 34,
     },
-    mechanics: null,
     layout: null,
   },
   {
@@ -81,8 +84,10 @@ export const LEVEL_MANIFEST = Object.freeze([
     code: 'S-05',
     title: 'Summit Canopy',
     tier: 'Tier V · Master',
-    summary: 'Final upper-terrace slot combining full puzzle complexity.',
+    summary: 'Final upper-terrace slot combining full mechanical complexity.',
     difficultyScale: 2.2,
+    moveBudget: 7,
+    targetRpmBand: { min: 215, max: 250 },
     unlockedByDefault: true,
     implemented: false,
     ambiance: {
@@ -90,7 +95,6 @@ export const LEVEL_MANIFEST = Object.freeze([
       windIntensity: 0.92,
       moteCount: 40,
     },
-    mechanics: null,
     layout: null,
   },
 ]);

@@ -1,8 +1,8 @@
 import { EVENTS, GAME_STATES, STATE_LABELS } from '../config/constants.js';
 
 /**
- * Synchronizes DOM HUD controls, state overlays (Title, 5-Stage Blueprint, Pause),
- * and live pointer/FPS readouts with GameState and LevelManager.
+ * Synchronizes DOM HUD controls (Level, Move Budget, Flywheel Speed),
+ * state overlays (Menu, Level Select, Paused, Won, Lost), and live footer readouts.
  */
 export class HUDController {
   /**
@@ -10,15 +10,20 @@ export class HUDController {
    *   eventBus: import('../core/EventBus.js').EventBus,
    *   gameState: import('../core/GameState.js').GameState,
    *   levelManager: import('../core/LevelManager.js').LevelManager,
+   *   world?: import('../engine/EngineWorld.js').EngineWorld,
    * }} deps
    */
-  constructor({ eventBus, gameState, levelManager }) {
+  constructor({ eventBus, gameState, levelManager, world = null }) {
     this.eventBus = eventBus;
     this.gameState = gameState;
     this.levelManager = levelManager;
+    this.world = world;
 
     this.el = {
       hudLevelLabel: document.getElementById('hud-level-label'),
+      hudMovesLabel: document.getElementById('hud-moves-label'),
+      hudSpeedLabel: document.getElementById('hud-speed-label'),
+      hudSpeedFill: document.getElementById('hud-speed-fill'),
       hudStateLabel: document.getElementById('hud-state-label'),
       btnLevels: document.getElementById('btn-levels'),
       btnPause: document.getElementById('btn-pause'),
@@ -26,13 +31,24 @@ export class HUDController {
       btnOpenLevels: document.getElementById('btn-open-levels'),
       btnLevelsBack: document.getElementById('btn-levels-back'),
       btnResume: document.getElementById('btn-resume'),
+      btnPauseReset: document.getElementById('btn-pause-reset'),
       btnPauseLevels: document.getElementById('btn-pause-levels'),
-      btnQuitTitle: document.getElementById('btn-quit-title'),
-      overlayTitle: document.getElementById('overlay-title'),
+      btnQuitMenu: document.getElementById('btn-quit-menu'),
+      btnWonNext: document.getElementById('btn-won-next'),
+      btnWonRetry: document.getElementById('btn-won-retry'),
+      btnWonMenu: document.getElementById('btn-won-menu'),
+      btnLostRetry: document.getElementById('btn-lost-retry'),
+      btnLostLevels: document.getElementById('btn-lost-levels'),
+      btnLostMenu: document.getElementById('btn-lost-menu'),
+      overlayMenu: document.getElementById('overlay-menu'),
       overlayLevels: document.getElementById('overlay-levels'),
       overlayPause: document.getElementById('overlay-pause'),
+      overlayWon: document.getElementById('overlay-won'),
+      overlayLost: document.getElementById('overlay-lost'),
       levelGrid: document.getElementById('level-grid'),
       pauseLevelMeta: document.getElementById('pause-level-meta'),
+      wonSummary: document.getElementById('won-summary'),
+      lostSummary: document.getElementById('lost-summary'),
       footerCoords: document.getElementById('footer-coords'),
       footerFps: document.getElementById('footer-fps'),
     };
@@ -44,57 +60,82 @@ export class HUDController {
     this.sync();
   }
 
-  _bindDomEvents() {
-    this.el.btnStart.addEventListener('click', () => {
-      this.levelManager.prepareActiveStage();
-      this.gameState.transition(GAME_STATES.STAGE_READY);
-    });
+  _startActiveLevel() {
+    const level = this.levelManager.prepareActiveStage();
+    this.world?.loadStageShell(level);
+    this.gameState.transition(GAME_STATES.PLAYING);
+  }
 
-    this.el.btnOpenLevels.addEventListener('click', () => {
+  _bindDomEvents() {
+    this.el.btnStart?.addEventListener('click', () => this._startActiveLevel());
+
+    this.el.btnOpenLevels?.addEventListener('click', () => {
       this.gameState.transition(GAME_STATES.LEVEL_SELECT);
     });
 
-    this.el.btnLevels.addEventListener('click', () => {
+    this.el.btnLevels?.addEventListener('click', () => {
       if (this.gameState.is(GAME_STATES.LEVEL_SELECT)) {
         const returnTarget =
-          this.gameState.previous === GAME_STATES.STAGE_READY ||
+          this.gameState.previous === GAME_STATES.PLAYING ||
           this.gameState.previous === GAME_STATES.PAUSED
-            ? GAME_STATES.STAGE_READY
-            : GAME_STATES.TITLE;
+            ? this.gameState.previous
+            : GAME_STATES.MENU;
         this.gameState.transition(returnTarget);
       } else {
         this.gameState.transition(GAME_STATES.LEVEL_SELECT);
       }
     });
 
-    this.el.btnLevelsBack.addEventListener('click', () => {
+    this.el.btnLevelsBack?.addEventListener('click', () => {
       const returnTarget =
-        this.gameState.previous === GAME_STATES.PAUSED
-          ? GAME_STATES.PAUSED
-          : this.gameState.previous === GAME_STATES.STAGE_READY
-            ? GAME_STATES.STAGE_READY
-            : GAME_STATES.TITLE;
+        this.gameState.previous === GAME_STATES.PAUSED ||
+        this.gameState.previous === GAME_STATES.PLAYING
+          ? this.gameState.previous
+          : GAME_STATES.MENU;
       this.gameState.transition(returnTarget);
     });
 
-    this.el.btnPause.addEventListener('click', () => {
-      if (this.gameState.is(GAME_STATES.STAGE_READY)) {
+    this.el.btnPause?.addEventListener('click', () => {
+      if (this.gameState.is(GAME_STATES.PLAYING)) {
         this.gameState.transition(GAME_STATES.PAUSED);
       } else if (this.gameState.is(GAME_STATES.PAUSED)) {
-        this.gameState.transition(GAME_STATES.STAGE_READY);
+        this.gameState.transition(GAME_STATES.PLAYING);
       }
     });
 
-    this.el.btnResume.addEventListener('click', () => {
-      this.gameState.transition(GAME_STATES.STAGE_READY);
+    this.el.btnResume?.addEventListener('click', () => {
+      this.gameState.transition(GAME_STATES.PLAYING);
     });
 
-    this.el.btnPauseLevels.addEventListener('click', () => {
+    this.el.btnPauseReset?.addEventListener('click', () => this._startActiveLevel());
+
+    this.el.btnPauseLevels?.addEventListener('click', () => {
       this.gameState.transition(GAME_STATES.LEVEL_SELECT);
     });
 
-    this.el.btnQuitTitle.addEventListener('click', () => {
-      this.gameState.transition(GAME_STATES.TITLE);
+    this.el.btnQuitMenu?.addEventListener('click', () => {
+      this.gameState.transition(GAME_STATES.MENU);
+    });
+
+    this.el.btnWonNext?.addEventListener('click', () => {
+      this.levelManager.stepLevel(1);
+      this._startActiveLevel();
+    });
+
+    this.el.btnWonRetry?.addEventListener('click', () => this._startActiveLevel());
+
+    this.el.btnWonMenu?.addEventListener('click', () => {
+      this.gameState.transition(GAME_STATES.MENU);
+    });
+
+    this.el.btnLostRetry?.addEventListener('click', () => this._startActiveLevel());
+
+    this.el.btnLostLevels?.addEventListener('click', () => {
+      this.gameState.transition(GAME_STATES.LEVEL_SELECT);
+    });
+
+    this.el.btnLostMenu?.addEventListener('click', () => {
+      this.gameState.transition(GAME_STATES.MENU);
     });
   }
 
@@ -105,13 +146,19 @@ export class HUDController {
         this._renderLevelGrid();
         this.sync();
       }),
+      this.eventBus.on(EVENTS.HUD_UPDATED, (snapshot) => {
+        this.syncHudMetrics(snapshot);
+      }),
       this.eventBus.on(EVENTS.METRICS_UPDATED, ({ fps }) => {
-        this.el.footerFps.textContent = `${fps} FPS`;
+        if (this.el.footerFps) {
+          this.el.footerFps.textContent = `${fps} FPS`;
+        }
       })
     );
   }
 
   _renderLevelGrid() {
+    if (!this.el.levelGrid) return;
     const active = this.levelManager.getActiveLevel();
     const levels = this.levelManager.getAllLevels();
     this.el.levelGrid.innerHTML = '';
@@ -135,13 +182,12 @@ export class HUDController {
         </div>
         <h3 class="level-card__name">${level.title}</h3>
         <p class="level-card__desc">${level.summary}</p>
-        <span class="level-card__status">${statusLabel} · ${level.difficultyScale.toFixed(2)}×</span>
+        <span class="level-card__status">${statusLabel} · ${level.moveBudget} Moves</span>
       `;
 
       card.addEventListener('click', () => {
         if (this.levelManager.selectLevelById(level.id)) {
-          this.levelManager.prepareActiveStage();
-          this.gameState.transition(GAME_STATES.STAGE_READY);
+          this._startActiveLevel();
         }
       });
 
@@ -150,10 +196,43 @@ export class HUDController {
   }
 
   /**
+   * Update live Level, Move Budget, and Flywheel Speed HUD readouts.
+   */
+  syncHudMetrics(snapshot) {
+    if (!snapshot) return;
+
+    if (this.el.hudLevelLabel) {
+      this.el.hudLevelLabel.textContent = `Level: ${snapshot.levelCode} · ${snapshot.levelTitle}`;
+    }
+
+    if (this.el.hudMovesLabel) {
+      this.el.hudMovesLabel.textContent = `Moves: ${snapshot.movesRemaining} / ${snapshot.moveBudget}`;
+      this.el.hudMovesLabel.classList.toggle(
+        'is-low',
+        snapshot.moveBudget > 0 && snapshot.movesRemaining <= Math.ceil(snapshot.moveBudget * 0.25)
+      );
+    }
+
+    const rpmRounded = Math.round(snapshot.flywheelRpm || 0);
+    if (this.el.hudSpeedLabel) {
+      this.el.hudSpeedLabel.textContent = `Speed: ${rpmRounded} RPM`;
+    }
+
+    if (this.el.hudSpeedFill) {
+      const pct = Math.min(
+        100,
+        Math.max(0, ((snapshot.flywheelRpm || 0) / Math.max(1, snapshot.flywheelMaxRpm || 300)) * 100)
+      );
+      this.el.hudSpeedFill.style.width = `${pct.toFixed(1)}%`;
+    }
+  }
+
+  /**
    * Update pointer readout in footer.
    * @param {{ x: number, y: number, inside: boolean }} pointer
    */
   updatePointerDisplay(pointer) {
+    if (!this.el.footerCoords) return;
     if (!pointer.inside) {
       this.el.footerCoords.textContent = 'Canvas: 1280×720';
       return;
@@ -167,26 +246,51 @@ export class HUDController {
     const state = this.gameState.current;
     const activeLevel = this.levelManager.getActiveLevel();
 
-    this.el.hudStateLabel.textContent = STATE_LABELS[state] ?? state;
-    this.el.hudLevelLabel.textContent =
-      state === GAME_STATES.TITLE
-        ? 'Terrace · Overview'
-        : `${activeLevel.code} · ${activeLevel.title}`;
+    if (this.el.hudStateLabel) {
+      this.el.hudStateLabel.textContent = STATE_LABELS[state] ?? state;
+    }
 
-    this.el.pauseLevelMeta.textContent =
-      `${activeLevel.code} — ${activeLevel.title} (${activeLevel.tier})`;
+    if (this.world && state !== GAME_STATES.MENU) {
+      this.syncHudMetrics(this.world.getHudSnapshot());
+    } else if (this.el.hudLevelLabel && this.el.hudMovesLabel) {
+      this.el.hudLevelLabel.textContent = `Level: ${activeLevel.code} · ${activeLevel.title}`;
+      this.el.hudMovesLabel.textContent = `Moves: ${activeLevel.moveBudget} / ${activeLevel.moveBudget}`;
+      this.el.hudMovesLabel.classList.remove('is-low');
+      if (this.el.hudSpeedLabel) this.el.hudSpeedLabel.textContent = 'Speed: 0 RPM';
+      if (this.el.hudSpeedFill) this.el.hudSpeedFill.style.width = '0%';
+    }
 
-    const canPause =
-      state === GAME_STATES.STAGE_READY || state === GAME_STATES.PAUSED;
-    this.el.btnPause.disabled = !canPause;
-    this.el.btnPause.textContent = state === GAME_STATES.PAUSED ? 'Resume' : 'Pause';
+    if (this.el.pauseLevelMeta) {
+      this.el.pauseLevelMeta.textContent = `${activeLevel.code} — ${activeLevel.title} (${activeLevel.tier})`;
+    }
 
-    this._setOverlayVisibility(this.el.overlayTitle, state === GAME_STATES.TITLE);
+    if (this.gameState.outcome?.state === GAME_STATES.WON && this.el.wonSummary) {
+      this.el.wonSummary.textContent =
+        this.gameState.outcome.reason ||
+        `${activeLevel.code} · ${activeLevel.title} calibrated cleanly.`;
+    }
+
+    if (this.gameState.outcome?.state === GAME_STATES.LOST && this.el.lostSummary) {
+      this.el.lostSummary.textContent =
+        this.gameState.outcome.reason ||
+        `Move budget exhausted on ${activeLevel.code} · ${activeLevel.title}.`;
+    }
+
+    if (this.el.btnPause) {
+      const canPause = state === GAME_STATES.PLAYING || state === GAME_STATES.PAUSED;
+      this.el.btnPause.disabled = !canPause;
+      this.el.btnPause.textContent = state === GAME_STATES.PAUSED ? 'Resume' : 'Pause';
+    }
+
+    this._setOverlayVisibility(this.el.overlayMenu, state === GAME_STATES.MENU);
     this._setOverlayVisibility(this.el.overlayLevels, state === GAME_STATES.LEVEL_SELECT);
     this._setOverlayVisibility(this.el.overlayPause, state === GAME_STATES.PAUSED);
+    this._setOverlayVisibility(this.el.overlayWon, state === GAME_STATES.WON);
+    this._setOverlayVisibility(this.el.overlayLost, state === GAME_STATES.LOST);
   }
 
   _setOverlayVisibility(element, isVisible) {
+    if (!element) return;
     if (isVisible) {
       element.hidden = false;
       requestAnimationFrame(() => element.classList.add('is-active'));

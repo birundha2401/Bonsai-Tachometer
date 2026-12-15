@@ -8,20 +8,31 @@
 </head>
 <body>
   <div id="app-shell" class="app-shell">
-    <!-- Top Terrace Header Bar -->
+    <!-- Top Terrace HUD Ribbon -->
     <header class="terrace-hud" aria-label="Game status bar">
       <div class="hud-brand">
         <span class="hud-badge" aria-hidden="true">G1521</span>
         <h1 class="hud-title">Bonsai Tachometer</h1>
       </div>
 
-      <div class="hud-status">
-        <span id="hud-level-label" class="hud-pill">Terrace · Overview</span>
-        <span id="hud-state-label" class="hud-pill hud-pill--muted">Title</span>
+      <div class="hud-status" aria-label="Gameplay HUD">
+        <span id="hud-level-label" class="hud-pill" title="Current Stage">
+          Level: S-01
+        </span>
+        <span id="hud-moves-label" class="hud-pill hud-pill--moves" title="Move Budget">
+          Moves: 12 / 12
+        </span>
+        <span class="hud-pill hud-pill--speed" title="Primary Flywheel Speed">
+          <span id="hud-speed-label">Speed: 0 RPM</span>
+          <span class="speed-meter" aria-hidden="true">
+            <span id="hud-speed-fill" class="speed-meter__fill"></span>
+          </span>
+        </span>
+        <span id="hud-state-label" class="hud-pill hud-pill--muted">Menu</span>
       </div>
 
       <div class="hud-actions">
-        <button id="btn-levels" class="btn btn--ghost" type="button" title="Select Level (L)">
+        <button id="btn-levels" class="btn btn--ghost" type="button" title="Select Stage (L)">
           Levels
         </button>
         <button id="btn-pause" class="btn btn--ghost" type="button" title="Pause / Resume (Esc / P)" disabled>
@@ -39,13 +50,13 @@
           aria-label="G1521 Bonsai Tachometer game canvas"
         ></canvas>
 
-        <!-- Title Overlay -->
-        <section id="overlay-title" class="stage-overlay is-active" aria-label="Title screen">
+        <!-- Menu Overlay -->
+        <section id="overlay-menu" class="stage-overlay is-active" aria-label="Main menu">
           <div class="washi-card washi-card--title">
             <p class="eyebrow">2D Action-Puzzle · Miniature Bonsai Terrace</p>
             <h2 class="card-heading">G1521 — Bonsai Tachometer</h2>
             <p class="card-copy">
-              A quiet stone terrace, a finely tuned tachometer, and five progressive stages awaiting cultivation.
+              Core engine ready: interpolated game loop, collision detection, flywheels, shafts, and interactive terrace rig.
             </p>
             <div class="card-actions">
               <button id="btn-start" class="btn btn--primary" type="button">
@@ -56,7 +67,7 @@
               </button>
             </div>
             <p class="control-hint">
-              Controls ready: <kbd>Space</kbd> / <kbd>Enter</kbd> Start · <kbd>Esc</kbd> / <kbd>P</kbd> Pause · Pointer &amp; Touch active
+              <kbd>Enter</kbd> Start · <kbd>A</kbd>/<kbd>D</kbd> Spin Flywheel · <kbd>Space</kbd> Clutch · <kbd>Esc</kbd>/<kbd>P</kbd> Pause
             </p>
           </div>
         </section>
@@ -86,8 +97,37 @@
             <p id="pause-level-meta" class="card-copy"></p>
             <div class="card-actions">
               <button id="btn-resume" class="btn btn--primary" type="button">Resume</button>
+              <button id="btn-pause-reset" class="btn btn--secondary" type="button">Reset Rig</button>
               <button id="btn-pause-levels" class="btn btn--secondary" type="button">Stages</button>
-              <button id="btn-quit-title" class="btn btn--ghost" type="button">Title</button>
+              <button id="btn-quit-menu" class="btn btn--ghost" type="button">Menu</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Won Overlay -->
+        <section id="overlay-won" class="stage-overlay" aria-label="Stage won" hidden>
+          <div class="washi-card">
+            <p class="eyebrow">Harmonic Equilibrium</p>
+            <h2 class="card-heading card-heading--sm">Stage Cleared</h2>
+            <p id="won-summary" class="card-copy">Tachometer target achieved.</p>
+            <div class="card-actions">
+              <button id="btn-won-next" class="btn btn--primary" type="button">Next Stage</button>
+              <button id="btn-won-retry" class="btn btn--secondary" type="button">Replay</button>
+              <button id="btn-won-menu" class="btn btn--ghost" type="button">Menu</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Lost Overlay -->
+        <section id="overlay-lost" class="stage-overlay" aria-label="Stage lost" hidden>
+          <div class="washi-card">
+            <p class="eyebrow">Move Budget Exhausted</p>
+            <h2 class="card-heading card-heading--sm">Terrace Unbalanced</h2>
+            <p id="lost-summary" class="card-copy">Recalibrate the flywheels and shafts.</p>
+            <div class="card-actions">
+              <button id="btn-lost-retry" class="btn btn--primary" type="button">Retry Stage</button>
+              <button id="btn-lost-levels" class="btn btn--secondary" type="button">Stages</button>
+              <button id="btn-lost-menu" class="btn btn--ghost" type="button">Menu</button>
             </div>
           </div>
         </section>

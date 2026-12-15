@@ -4,15 +4,17 @@ import { GameLoop } from './core/GameLoop.js';
 import { GameState } from './core/GameState.js';
 import { InputManager } from './core/InputManager.js';
 import { LevelManager } from './core/LevelManager.js';
+import { EngineWorld } from './engine/EngineWorld.js';
 import { CanvasManager } from './render/CanvasManager.js';
 import { Renderer } from './render/Renderer.js';
 import { HUDController } from './ui/HUDController.js';
 
 /**
  * Application root for G1521-Bonsai Tachometer.
- * Coordinates engine subsystems without implementing gameplay mechanics yet.
+ * Coordinates the core game loop, state machine, input handling,
+ * canvas rendering, collision detection, mechanical systems, and HUD.
  */
-class BonsaiTachometerApp {
+export class BonsaiTachometerApp {
   constructor() {
     this.canvas = document.getElementById('game-canvas');
     this.stageFrame = document.getElementById('stage-frame');
@@ -20,18 +22,20 @@ class BonsaiTachometerApp {
     this.eventBus = new EventBus();
     this.canvasManager = new CanvasManager(this.canvas, this.stageFrame);
     this.input = new InputManager(this.canvas, this.canvasManager);
-    this.gameState = new GameState(this.eventBus);
+    this.gameState = new GameState(this.eventBus, GAME_STATES.MENU);
     this.levelManager = new LevelManager(this.eventBus);
+    this.world = new EngineWorld(this.eventBus);
     this.renderer = new Renderer(this.canvasManager);
     this.hud = new HUDController({
       eventBus: this.eventBus,
       gameState: this.gameState,
       levelManager: this.levelManager,
+      world: this.world,
     });
 
     this.loop = new GameLoop({
       onUpdate: (dt) => this._update(dt),
-      onRender: (_alpha, elapsedSec) => this._render(elapsedSec),
+      onRender: (alpha, elapsedSec) => this._render(alpha, elapsedSec),
       onMetrics: (metrics) => this.eventBus.emit(EVENTS.METRICS_UPDATED, metrics),
     });
 
@@ -40,12 +44,35 @@ class BonsaiTachometerApp {
 
   boot() {
     document.addEventListener('visibilitychange', this._onVisibilityChange);
-    this.gameState.transition(GAME_STATES.TITLE);
+    this.hud.sync();
     this.loop.start();
   }
 
+  startStage(levelId = null) {
+    if (levelId !== null) {
+      this.levelManager.selectLevelById(levelId);
+    }
+    const level = this.levelManager.prepareActiveStage();
+    this.world.loadStageShell(level);
+    this.gameState.transition(GAME_STATES.PLAYING);
+  }
+
+  winStage(reason = '') {
+    if (this.gameState.is(GAME_STATES.PLAYING)) {
+      const level = this.levelManager.getActiveLevel();
+      this.levelManager.markCompleted(level.id, this.world.getHudSnapshot());
+      this.gameState.transition(GAME_STATES.WON, { reason });
+    }
+  }
+
+  loseStage(reason = '') {
+    if (this.gameState.is(GAME_STATES.PLAYING)) {
+      this.gameState.transition(GAME_STATES.LOST, { reason });
+    }
+  }
+
   _handleVisibilityChange() {
-    if (document.hidden && this.gameState.is(GAME_STATES.STAGE_READY)) {
+    if (document.hidden && this.gameState.is(GAME_STATES.PLAYING)) {
       this.gameState.transition(GAME_STATES.PAUSED);
     }
   }
@@ -59,6 +86,10 @@ class BonsaiTachometerApp {
       this.renderer.update(dt, activeLevel);
     }
 
+    if (this.gameState.isPlayable()) {
+      this.world.step(dt, this.input);
+    }
+
     this.hud.updatePointerDisplay(this.input.getPointer());
     this.input.endFrame();
   }
@@ -66,46 +97,54 @@ class BonsaiTachometerApp {
   _processGlobalInput() {
     if (this.input.wasPressed(INPUT_ACTIONS.LEVEL_MENU)) {
       if (this.gameState.is(GAME_STATES.LEVEL_SELECT)) {
-        this.gameState.transition(GAME_STATES.TITLE);
+        const target =
+          this.gameState.previous === GAME_STATES.PLAYING ||
+          this.gameState.previous === GAME_STATES.PAUSED
+            ? this.gameState.previous
+            : GAME_STATES.MENU;
+        this.gameState.transition(target);
       } else {
         this.gameState.transition(GAME_STATES.LEVEL_SELECT);
       }
       return;
     }
 
-    if (this.gameState.is(GAME_STATES.TITLE)) {
+    if (this.gameState.is(GAME_STATES.MENU)) {
       if (this.input.wasPressed(INPUT_ACTIONS.CONFIRM)) {
-        this.levelManager.prepareActiveStage();
-        this.gameState.transition(GAME_STATES.STAGE_READY);
+        this.startStage();
       }
       return;
     }
 
-    if (this.gameState.is(GAME_STATES.STAGE_READY)) {
+    if (this.gameState.is(GAME_STATES.PLAYING)) {
       if (this.input.wasPressed(INPUT_ACTIONS.PAUSE)) {
         this.gameState.transition(GAME_STATES.PAUSED);
       } else if (this.input.wasPressed(INPUT_ACTIONS.RESET_STAGE)) {
-        this.levelManager.prepareActiveStage();
+        this.startStage();
       } else if (this.input.wasPressed(INPUT_ACTIONS.PREV_LEVEL)) {
         this.levelManager.stepLevel(-1);
+        this.startStage();
       } else if (this.input.wasPressed(INPUT_ACTIONS.NEXT_LEVEL)) {
         this.levelManager.stepLevel(1);
+        this.startStage();
       }
       return;
     }
 
     if (this.gameState.is(GAME_STATES.PAUSED)) {
       if (this.input.wasPressed(INPUT_ACTIONS.PAUSE)) {
-        this.gameState.transition(GAME_STATES.STAGE_READY);
+        this.gameState.transition(GAME_STATES.PLAYING);
       }
     }
   }
 
-  _render(elapsedSec) {
+  _render(alpha, elapsedSec) {
     this.renderer.render({
+      alpha,
       elapsedSec,
       gameState: this.gameState,
       activeLevel: this.levelManager.getActiveLevel(),
+      world: this.world,
     });
   }
 
@@ -119,8 +158,12 @@ class BonsaiTachometerApp {
   }
 }
 
-window.addEventListener('DOMContentLoaded', () => {
-  const app = new BonsaiTachometerApp();
-  app.boot();
-  window.__BONSAI_APP__ = app;
-});
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  window.addEventListener('DOMContentLoaded', () => {
+    const canvas = document.getElementById('game-canvas');
+    if (!canvas) return;
+    const app = new BonsaiTachometerApp();
+    app.boot();
+    window.__BONSAI_APP__ = app;
+  });
+}

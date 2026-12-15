@@ -104,9 +104,13 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
 }
 
 .hud-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   padding: 4px 10px;
   border-radius: 999px;
   background: rgba(94, 140, 82, 0.18);
@@ -115,6 +119,44 @@ body {
   font-size: 0.78rem;
   font-weight: 600;
   white-space: nowrap;
+}
+
+.hud-pill--moves {
+  background: rgba(199, 156, 110, 0.16);
+  border-color: rgba(199, 156, 110, 0.42);
+  color: #f3dfc2;
+  font-family: var(--font-mono);
+}
+
+.hud-pill--moves.is-low {
+  background: rgba(184, 98, 70, 0.28);
+  border-color: rgba(218, 120, 90, 0.65);
+  color: #ffd3c4;
+}
+
+.hud-pill--speed {
+  background: rgba(200, 141, 50, 0.16);
+  border-color: rgba(200, 141, 50, 0.45);
+  color: #f4d89b;
+  font-family: var(--font-mono);
+}
+
+.speed-meter {
+  display: inline-block;
+  width: 54px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.speed-meter__fill {
+  display: block;
+  width: 0%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--moss-bright), var(--brass-accent), var(--terracotta));
+  transition: width 80ms linear;
 }
 
 .hud-pill--muted {
