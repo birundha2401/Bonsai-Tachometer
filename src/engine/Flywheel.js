@@ -3,7 +3,8 @@ import { clamp, pointInCircle } from '../physics/Collision.js';
 
 /**
  * Reusable Flywheel entity representing a rotational inertia wheel on the bonsai terrace.
- * Tracks angular velocity, RPM, smooth interpolated angle, and collision bounds.
+ * Supports external load drag & inertia (from canopy pads), redline monitoring,
+ * smooth interpolated rotation, and visual warning states.
  */
 export class Flywheel {
   /**
@@ -16,6 +17,8 @@ export class Flywheel {
    *   inertia?: number,
    *   damping?: number,
    *   maxRpm?: number,
+   *   warningRpm?: number,
+   *   redlineRpm?: number,
    *   initialRpm?: number,
    *   isPrimary?: boolean,
    *   collidable?: boolean,
@@ -28,9 +31,15 @@ export class Flywheel {
     this.x = config.x;
     this.y = config.y;
     this.radius = config.radius ?? 56;
-    this.inertia = Math.max(0.2, config.inertia ?? 1.0);
+    this.baseInertia = Math.max(0.2, config.inertia ?? 1.0);
+    this.extraInertia = 0;
     this.damping = config.damping ?? PHYSICS.DEFAULT_DAMPING;
-    this.maxRpm = config.maxRpm ?? 300;
+    this.externalDrag = 0;
+
+    this.maxRpm = config.maxRpm ?? PHYSICS.DEFAULT_MAX_RPM;
+    this.warningRpm = config.warningRpm ?? PHYSICS.DEFAULT_WARNING_RPM;
+    this.redlineRpm = config.redlineRpm ?? PHYSICS.DEFAULT_REDLINE_RPM;
+
     this.isPrimary = Boolean(config.isPrimary);
     this.collidable = config.collidable ?? true;
     this.spokeCount = config.spokeCount ?? 5;
@@ -44,6 +53,18 @@ export class Flywheel {
     this.isHovered = false;
     this.isSelected = false;
     this.collisionFlash = 0;
+
+    this.redlineTimer = 0;
+    this.warningLevel = 'normal'; // 'normal' | 'caution' | 'redline'
+    this._sparkPhase = 0;
+  }
+
+  getEffectiveInertia() {
+    return Math.max(0.2, this.baseInertia + this.extraInertia);
+  }
+
+  getEffectiveDamping() {
+    return Math.max(0, this.damping + this.externalDrag);
   }
 
   getMaxOmega() {
@@ -65,38 +86,48 @@ export class Flywheel {
     return clamp(this.getRpm() / Math.max(1, this.maxRpm), 0, 1);
   }
 
+  /** Set external aerodynamic load contributed by coupled canopy pads. */
+  setCanopyLoad(extraDrag, extraInertia = 0) {
+    this.externalDrag = Math.max(0, extraDrag);
+    this.extraInertia = Math.max(0, extraInertia);
+  }
+
   /** Set angular velocity directly from an RPM value. */
   setRpm(rpm) {
     const maxOmega = this.getMaxOmega();
     this.angularVelocity = clamp(rpm * PHYSICS.RAD_S_PER_RPM, -maxOmega, maxOmega);
+    this._updateWarningState(0);
   }
 
-  /** Accumulate rotational torque (N·m equivalent) to apply on next physics step. */
+  /** Accumulate rotational torque to apply on next physics step. */
   applyTorque(torque) {
     this.pendingTorque += torque;
   }
 
-  /** Apply an immediate rotational impulse scaled by inertia. */
+  /** Apply an immediate rotational impulse scaled by effective inertia. */
   applyAngularImpulse(impulse) {
     const maxOmega = this.getMaxOmega();
     this.angularVelocity = clamp(
-      this.angularVelocity + impulse / this.inertia,
+      this.angularVelocity + impulse / this.getEffectiveInertia(),
       -maxOmega,
       maxOmega
     );
+    this._updateWarningState(0);
   }
 
   /** Advance rotational integration by fixed timestep dt (seconds). */
   step(dt) {
     this.prevAngle = this.angle;
+    const effInertia = this.getEffectiveInertia();
 
     if (this.pendingTorque !== 0) {
-      this.angularVelocity += (this.pendingTorque / this.inertia) * dt;
+      this.angularVelocity += (this.pendingTorque / effInertia) * dt;
       this.pendingTorque = 0;
     }
 
-    // Exponential damping for stable framerate-independent decay
-    const dampingFactor = Math.exp(-this.damping * dt);
+    // Exponential damping proportional to (base damping + canopy aerodynamic drag) / inertia
+    const decayRate = this.getEffectiveDamping() / effInertia;
+    const dampingFactor = Math.exp(-decayRate * dt);
     this.angularVelocity *= dampingFactor;
 
     if (Math.abs(this.angularVelocity) < PHYSICS.MIN_ANGULAR_VELOCITY) {
@@ -107,8 +138,26 @@ export class Flywheel {
     this.angularVelocity = clamp(this.angularVelocity, -maxOmega, maxOmega);
 
     this.angle += this.angularVelocity * dt;
+
     if (this.collisionFlash > 0) {
       this.collisionFlash = Math.max(0, this.collisionFlash - dt * 3);
+    }
+
+    this._updateWarningState(dt);
+    this._sparkPhase += dt * (this.warningLevel === 'redline' ? 14 : 4);
+  }
+
+  _updateWarningState(dt) {
+    const rpm = this.getRpm();
+    if (rpm >= this.redlineRpm) {
+      this.warningLevel = 'redline';
+      this.redlineTimer += dt;
+    } else if (rpm >= this.warningRpm) {
+      this.warningLevel = 'caution';
+      this.redlineTimer = Math.max(0, this.redlineTimer - dt * 1.4);
+    } else {
+      this.warningLevel = 'normal';
+      this.redlineTimer = Math.max(0, this.redlineTimer - dt * 2.0);
     }
   }
 
@@ -137,9 +186,15 @@ export class Flywheel {
     const drawAngle = this.getInterpolatedAngle(alpha);
     const speedRatio = this.getNormalizedSpeed();
     const { x, y, radius } = this;
+    const isRedline = this.warningLevel === 'redline';
+    const isCaution = this.warningLevel === 'caution';
+
+    // Subtle mechanical vibration when redlining
+    const jitterX = isRedline ? Math.sin(this._sparkPhase * 2.3) * 1.6 : 0;
+    const jitterY = isRedline ? Math.cos(this._sparkPhase * 3.1) * 1.6 : 0;
 
     ctx.save();
-    ctx.translate(x, y);
+    ctx.translate(x + jitterX, y + jitterY);
 
     // Subtle ground shadow
     ctx.fillStyle = 'rgba(22, 26, 20, 0.28)';
@@ -147,7 +202,19 @@ export class Flywheel {
     ctx.arc(3, 6, radius + 3, 0, PHYSICS.TWO_PI);
     ctx.fill();
 
-    // Hover / selection / primary aura
+    // Redline or Caution outer warning halo
+    if (isRedline || isCaution) {
+      const pulse = 0.55 + Math.sin(this._sparkPhase) * 0.35;
+      ctx.strokeStyle = isRedline
+        ? `rgba(214, 69, 58, ${pulse})`
+        : `rgba(224, 154, 43, ${pulse * 0.85})`;
+      ctx.lineWidth = isRedline ? 6 : 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, radius + 16, 0, PHYSICS.TWO_PI);
+      ctx.stroke();
+    }
+
+    // Hover / selection / collision ring
     if (this.isSelected || this.isHovered || this.collisionFlash > 0) {
       ctx.strokeStyle =
         this.collisionFlash > 0
@@ -155,23 +222,27 @@ export class Flywheel {
           : this.isSelected
             ? 'rgba(230, 180, 92, 0.92)'
             : 'rgba(108, 156, 88, 0.78)';
-      ctx.lineWidth = this.isSelected ? 4 : 3;
+      ctx.lineWidth = this.isSelected ? 3.5 : 2.5;
       ctx.beginPath();
       ctx.arc(0, 0, radius + 7, 0, PHYSICS.TWO_PI);
       ctx.stroke();
     }
 
-    // Speed arc indicator around rim
-    if (speedRatio > 0.02) {
-      ctx.strokeStyle = speedRatio > 0.78 ? TERRACE_PALETTE.copper : TERRACE_PALETTE.mossBright;
-      ctx.lineWidth = 4;
+    // Speed arc indicator around rim (green -> amber -> crimson)
+    if (speedRatio > 0.015) {
+      ctx.strokeStyle = isRedline
+        ? TERRACE_PALETTE.redline
+        : isCaution
+          ? TERRACE_PALETTE.amberWarn
+          : TERRACE_PALETTE.mossBright;
+      ctx.lineWidth = 4.5;
       ctx.beginPath();
       ctx.arc(0, 0, radius + 11, -Math.PI * 0.5, -Math.PI * 0.5 + PHYSICS.TWO_PI * speedRatio);
       ctx.stroke();
     }
 
     // Outer brass rim
-    ctx.fillStyle = TERRACE_PALETTE.brassRim;
+    ctx.fillStyle = isRedline ? '#d46a4e' : TERRACE_PALETTE.brassRim;
     ctx.beginPath();
     ctx.arc(0, 0, radius, 0, PHYSICS.TWO_PI);
     ctx.fill();
@@ -197,7 +268,7 @@ export class Flywheel {
       ctx.stroke();
     }
 
-    // Reference marker dot on spoke 0 for clear rotational readability
+    // Reference marker dot on spoke 0 for rotational direction & speed cues
     ctx.fillStyle = TERRACE_PALETTE.brassBright;
     ctx.beginPath();
     ctx.arc(radius - 15, 0, 4.5, 0, PHYSICS.TWO_PI);
@@ -215,11 +286,31 @@ export class Flywheel {
     ctx.arc(0, 0, 4.5, 0, PHYSICS.TWO_PI);
     ctx.fill();
 
-    // Label + RPM readout tag below wheel
-    ctx.fillStyle = 'rgba(35, 42, 35, 0.84)';
+    // Redline warning badge above wheel when critical
+    if (isRedline) {
+      ctx.fillStyle = TERRACE_PALETTE.redline;
+      ctx.font = '700 10px Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('! REDLINE !', 0, -radius - 20);
+    }
+
+    // Label + live RPM + canopy drag tag below wheel
+    ctx.fillStyle = isRedline ? '#9a2920' : 'rgba(35, 42, 35, 0.88)';
     ctx.font = '700 11px Consolas, monospace';
     ctx.textAlign = 'center';
-    ctx.fillText(`${this.label} · ${Math.round(this.getRpm())} RPM`, 0, radius + 24);
+    const dirTag =
+      Math.abs(this.angularVelocity) < 0.05
+        ? ''
+        : this.angularVelocity > 0
+          ? ' CW'
+          : ' CCW';
+    ctx.fillText(`${this.label} · ${Math.round(this.getRpm())} RPM${dirTag}`, 0, radius + 24);
+
+    if (this.externalDrag > 0.01) {
+      ctx.fillStyle = '#3f6338';
+      ctx.font = '600 9.5px Consolas, monospace';
+      ctx.fillText(`Canopy Drag +${this.externalDrag.toFixed(2)}`, 0, radius + 37);
+    }
 
     ctx.restore();
   }
@@ -268,6 +359,23 @@ export class FlywheelSystem {
     for (const fw of this.flywheels) {
       fw.isPrimary = fw.id === id;
     }
+  }
+
+  /** Highest warning level across all flywheels (`normal` | `caution` | `redline`). */
+  getWorstWarningState() {
+    let worst = 'normal';
+    let maxRedlineTimer = 0;
+    for (const fw of this.flywheels) {
+      if (fw.warningLevel === 'redline') {
+        worst = 'redline';
+      } else if (fw.warningLevel === 'caution' && worst === 'normal') {
+        worst = 'caution';
+      }
+      if (fw.redlineTimer > maxRedlineTimer) {
+        maxRedlineTimer = fw.redlineTimer;
+      }
+    }
+    return { level: worst, maxRedlineTimer };
   }
 
   pickAt(x, y) {

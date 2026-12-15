@@ -1,0 +1,456 @@
+import {
+  CANVAS_HEIGHT,
+  CANVAS_WIDTH,
+  EVENTS,
+  GAME_STATES,
+  PHYSICS,
+} from '../src/config/constants.js';
+import { LEVEL_MANIFEST } from '../src/config/levels.js';
+import { EventBus } from '../src/core/EventBus.js';
+import { GameLoop } from '../src/core/GameLoop.js';
+import { GameState } from '../src/core/GameState.js';
+import { InputManager } from '../src/core/InputManager.js';
+import { LevelManager } from '../src/core/LevelManager.js';
+import { CanopyPad, CanopySystem } from '../src/engine/CanopySystem.js';
+import { EngineWorld } from '../src/engine/EngineWorld.js';
+import { Flywheel, FlywheelSystem } from '../src/engine/Flywheel.js';
+import { GovernorControl } from '../src/engine/GovernorControl.js';
+import {
+  ClutchSwitch,
+  StoneBumper,
+  TachometerSensor,
+  WindValve,
+} from '../src/engine/InteractiveObject.js';
+import { Shaft, ShaftSystem } from '../src/engine/Shaft.js';
+import {
+  CollisionSystem,
+  capsuleIntersectsCircle,
+  circleIntersectsCircle,
+  circleIntersectsRect,
+  pointInCapsule,
+  pointInCircle,
+  pointInRect,
+  rectIntersectsRect,
+  segmentIntersectsSegment,
+} from '../src/physics/Collision.js';
+import { CanvasManager } from '../src/render/CanvasManager.js';
+import { HUDController } from '../src/ui/HUDController.js';
+
+function assert(condition, message) {
+  if (!condition) {
+    throw new Error(message || 'Assertion failed');
+  }
+}
+
+function assertClose(actual, expected, tolerance = 1e-3, message = '') {
+  if (Math.abs(actual - expected) > tolerance) {
+    throw new Error(
+      `${message ? message + ': ' : ''}Expected ${actual} to be within ${tolerance} of ${expected}`
+    );
+  }
+}
+
+const tests = [];
+function test(name, fn) {
+  tests.push({ name, fn });
+}
+
+// 1. EventBus
+test('EventBus subscribes, emits, unsubscribes, and clears', () => {
+  const bus = new EventBus();
+  let count = 0;
+  const off = bus.on('ping', (v) => {
+    count += v;
+  });
+  bus.emit('ping', 3);
+  assert(count === 3, 'Expected handler to receive 3');
+  off();
+  bus.emit('ping', 5);
+  assert(count === 3, 'Expected unsubscribed handler not to run');
+  bus.on('ping', () => {
+    count += 10;
+  });
+  bus.clear();
+  bus.emit('ping', 1);
+  assert(count === 3, 'Expected clear() to remove all listeners');
+});
+
+// 2. GameState (menu, playing, paused, won, lost)
+test('GameState enforces valid transitions across menu, playing, paused, won, and lost', () => {
+  const bus = new EventBus();
+  const gs = new GameState(bus, GAME_STATES.MENU);
+
+  assert(gs.is(GAME_STATES.MENU), 'Initial state should be menu');
+  assert(!gs.transition(GAME_STATES.WON), 'Menu -> Won should be rejected');
+  assert(gs.transition(GAME_STATES.PLAYING), 'Menu -> Playing should succeed');
+  assert(gs.isPlayable(), 'Playing should be playable');
+  assert(gs.transition(GAME_STATES.PAUSED), 'Playing -> Paused should succeed');
+  assert(!gs.isPlayable(), 'Paused should not be playable');
+  assert(gs.transition(GAME_STATES.PLAYING), 'Paused -> Playing should succeed');
+  assert(
+    gs.transition(GAME_STATES.WON, { reason: 'Balanced' }),
+    'Playing -> Won should succeed'
+  );
+  assert(gs.outcome?.reason === 'Balanced', 'Won outcome should carry reason');
+  assert(gs.transition(GAME_STATES.PLAYING), 'Won -> Playing should succeed');
+  assert(
+    gs.transition(GAME_STATES.LOST, { reason: 'Redline' }),
+    'Playing -> Lost should succeed'
+  );
+  assert(gs.transition(GAME_STATES.MENU), 'Lost -> Menu should succeed');
+
+  gs.update(0.25);
+  assertClose(gs.elapsedInState, 0.25, 1e-6, 'elapsedInState');
+});
+
+// 3. GameLoop fixed timestep & delta clamping
+test('GameLoop steps fixed dt and clamps large frame jumps', () => {
+  let updates = 0;
+  let renderedAlpha = -1;
+  const loop = new GameLoop({
+    onUpdate: () => {
+      updates += 1;
+    },
+    onRender: (alpha) => {
+      renderedAlpha = alpha;
+    },
+  });
+
+  loop.running = true;
+  loop.lastTimestamp = 1000;
+  // Simulate a huge 5-second pause jump -> clamped to MAX_DELTA_SEC (0.1s -> 6 fixed steps at 1/60)
+  const origRaf = window.requestAnimationFrame;
+  window.requestAnimationFrame = () => 1;
+  try {
+    loop._tick(6000);
+  } finally {
+    loop.running = false;
+    window.requestAnimationFrame = origRaf;
+  }
+
+  assert(updates === 6, `Expected 6 clamped steps, got ${updates}`);
+  assert(renderedAlpha >= 0 && renderedAlpha < 1, 'Alpha should be in [0, 1)');
+});
+
+// 4. CanvasManager & InputManager (keyboard + mouse)
+test('CanvasManager scales coordinates and InputManager tracks keyboard & mouse events', () => {
+  const container = document.createElement('div');
+  const canvas = document.createElement('canvas');
+  container.appendChild(canvas);
+  container.getBoundingClientRect = () => ({ left: 0, top: 0, width: 640, height: 360 });
+  canvas.getBoundingClientRect = () => ({ left: 100, top: 50, width: 640, height: 360 });
+
+  const cm = new CanvasManager(canvas, container);
+  const logical = cm.clientToLogical(100 + 320, 50 + 180);
+  assertClose(logical.x, CANVAS_WIDTH / 2, 0.5, 'Logical center X');
+  assertClose(logical.y, CANVAS_HEIGHT / 2, 0.5, 'Logical center Y');
+
+  const input = new InputManager(canvas, cm);
+
+  // Keyboard
+  window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' }));
+  assert(input.isDown('KeyW'), 'KeyW should be down');
+  assert(input.wasPressed('KeyW'), 'KeyW should be just pressed');
+  input.endFrame();
+  assert(input.isDown('KeyW') && !input.wasPressed('KeyW'), 'Edge trigger should clear');
+  window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW' }));
+  assert(input.wasReleased('KeyW'), 'KeyW should be just released');
+
+  // Mouse pointer + drag + wheel
+  canvas.dispatchEvent(
+    new MouseEvent('pointerdown', { clientX: 260, clientY: 140, button: 0 })
+  );
+  assert(input.isMouseDown(0) && input.wasMousePressed(0), 'Left mouse button pressed');
+  canvas.dispatchEvent(
+    new MouseEvent('pointermove', { clientX: 300, clientY: 140 })
+  );
+  assert(input.getPointer().isDragging, 'Pointer movement >4px should enter dragging');
+  canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, cancelable: true }));
+  assert(input.getWheelDelta() === -120, 'Wheel delta should accumulate');
+
+  input.destroy();
+  cm.destroy();
+});
+
+// 5. 2D Collision Detection primitives & CollisionSystem
+test('Collision primitives and CollisionSystem accurately detect contacts', () => {
+  assert(pointInCircle(12, 10, { x: 10, y: 10, radius: 5 }), 'pointInCircle');
+  assert(pointInRect(15, 25, { x: 10, y: 20, width: 20, height: 20 }), 'pointInRect');
+  assert(
+    pointInCapsule(50, 14, { x1: 0, y1: 10, x2: 100, y2: 10, radius: 5 }),
+    'pointInCapsule'
+  );
+
+  const cc = circleIntersectsCircle(
+    { x: 0, y: 0, radius: 10 },
+    { x: 15, y: 0, radius: 10 }
+  );
+  assert(cc && cc.hit && cc.depth === 5 && cc.normalX === 1, 'circleIntersectsCircle');
+
+  const rr = rectIntersectsRect(
+    { x: 0, y: 0, width: 20, height: 20 },
+    { x: 15, y: 5, width: 20, height: 20 }
+  );
+  assert(rr && rr.hit && rr.depth === 5, 'rectIntersectsRect');
+
+  const cr = circleIntersectsRect(
+    { x: 24, y: 10, radius: 6 },
+    { x: 0, y: 0, width: 20, height: 20 }
+  );
+  assert(cr && cr.hit && cr.depth === 2, 'circleIntersectsRect');
+
+  const capC = capsuleIntersectsCircle(
+    { x1: 0, y1: 0, x2: 100, y2: 0, radius: 5 },
+    { x: 50, y: 12, radius: 10 }
+  );
+  assert(capC && capC.hit && capC.depth === 3, 'capsuleIntersectsCircle');
+
+  const ss = segmentIntersectsSegment(
+    { x1: 0, y1: 0, x2: 20, y2: 20 },
+    { x1: 0, y1: 20, x2: 20, y2: 0 }
+  );
+  assert(ss && ss.hit && Math.abs(ss.pointX - 10) < 1e-4, 'segmentIntersectsSegment');
+
+  const cs = new CollisionSystem();
+  const fw = new Flywheel({ id: 'a', x: 100, y: 100, radius: 40 });
+  const stone = new StoneBumper({ id: 'b', x: 150, y: 100, radius: 20 });
+  cs.register(fw);
+  cs.register(stone);
+  const contacts = cs.detectAll({ notify: true });
+  assert(contacts.length === 1, 'CollisionSystem should report 1 contact');
+  assert(fw.collisionFlash === 1 && stone.collisionFlash === 1, 'onCollision notified');
+});
+
+// 6. Flywheel & Coupled Shaft Speed Relationships
+test('Coupled Shaft enforces accurate gear ratio and direction across Flywheels', () => {
+  const fwA = new Flywheel({ id: 'a', x: 100, y: 100, inertia: 1.0, damping: 0 });
+  const fwB = new Flywheel({ id: 'b', x: 300, y: 100, inertia: 1.0, damping: 0 });
+  const shaft = new Shaft({
+    id: 's1',
+    flywheelA: fwA,
+    flywheelB: fwB,
+    gearRatio: 1.5,
+    direction: -1,
+    efficiency: 1.0,
+    engaged: true,
+    governorDrive: 0.5,
+    maxDriveTorque: 20,
+  });
+
+  const fws = new FlywheelSystem();
+  fws.add(fwA);
+  fws.add(fwB);
+  const shafts = new ShaftSystem();
+  shafts.add(shaft);
+
+  for (let i = 0; i < 60; i++) {
+    shafts.applyAllGovernorTorques();
+    fws.update(1 / 60);
+    shafts.solveAllCouplings();
+  }
+
+  assert(fwA.getRpm() > 20, 'Driven flywheel A should accelerate');
+  assertClose(
+    fwB.getSignedRpm(),
+    -1.5 * fwA.getSignedRpm(),
+    0.5,
+    'Coupled flywheel B speed should match -1.5x flywheel A'
+  );
+
+  // Disengage clutch -> independent coasting
+  shaft.engaged = false;
+  const speedBAtRelease = fwB.getSignedRpm();
+  fwA.applyAngularImpulse(10);
+  fws.update(1 / 60);
+  shafts.solveAllCouplings();
+  assertClose(fwB.getSignedRpm(), speedBAtRelease, 0.2, 'Disengaged B should stay decoupled');
+});
+
+// 7. Canopy Pruning Mechanics
+test('Canopy pruning reduces drag & inertia so coupled flywheel reaches higher RPM', () => {
+  function runSteadyRpm(pruneCount) {
+    const fw = new Flywheel({ id: 'fw', x: 200, y: 200, inertia: 1.0, damping: 0.2 });
+    const canopy = new CanopySystem();
+    const pad = canopy.addPad(
+      new CanopyPad({
+        id: 'p1',
+        label: 'Crown',
+        x: 200,
+        y: 120,
+        stages: 3,
+        initialStage: 3,
+        dragPerStage: 0.3,
+        inertiaPerStage: 0.15,
+        linkedFlywheel: fw,
+      })
+    );
+    for (let i = 0; i < pruneCount; i++) {
+      canopy.prunePad(pad);
+    }
+    canopy.syncFlywheelLoads();
+    for (let i = 0; i < 360; i++) {
+      fw.applyTorque(10);
+      fw.step(1 / 60);
+    }
+    return fw.getRpm();
+  }
+
+  const unprunedRpm = runSteadyRpm(0);
+  const prunedRpm = runSteadyRpm(3);
+  assert(
+    prunedRpm > unprunedRpm * 2.0,
+    `Expected pruned RPM (${prunedRpm.toFixed(1)}) > 2x unpruned (${unprunedRpm.toFixed(1)})`
+  );
+});
+
+// 8. Redline Warnings, Overheat Loss, Move Budget & Equilibrium Win
+test('EngineWorld handles move budget, redline warnings, and equilibrium outcomes', () => {
+  const bus = new EventBus();
+  const world = new EngineWorld(bus);
+  world.loadStageShell(LEVEL_MANIFEST[0]);
+
+  const initialMoves = world.getMovesRemaining();
+  assert(initialMoves === 12, 'S-01 should start with 12 moves');
+
+  // Prune a canopy pad via EngineWorld helper
+  const pad = world.canopy.getPadById('pad-crown');
+  assert(world._tryPrunePad(pad), 'Pruning pad should succeed');
+  assert(world.getMovesRemaining() === initialMoves - 1, 'Pruning should consume 1 move');
+
+  // Step governor & ratio
+  assert(world._tryStepGovernor(1), 'Stepping governor up should succeed');
+  assert(world.getMovesRemaining() === initialMoves - 2, 'Governor step should consume 1 move');
+  assert(world._tryStepRatio(1), 'Stepping gear ratio up should succeed');
+  assert(world.getMovesRemaining() === initialMoves - 3, 'Ratio shift should consume 1 move');
+
+  // Exhaust remaining moves
+  while (world.getMovesRemaining() > 0) {
+    world.consumeMove(1);
+  }
+  assert(!world._tryPrunePad(pad), 'Pruning should be blocked at 0 moves');
+
+  // Test Redline threshold & trip
+  const fwB = world.flywheels.getById('fw-aux');
+  fwB.setRpm(220);
+  assert(fwB.warningLevel === 'caution', '220 RPM should trigger caution');
+  fwB.setRpm(265);
+  assert(fwB.warningLevel === 'redline', '265 RPM should trigger redline');
+
+  for (let i = 0; i < 200; i++) {
+    fwB.setRpm(265);
+    world.flywheels.update(1 / 60);
+    world._evaluateSafetyAndTargets();
+    if (world.redlineTripped) break;
+  }
+  assert(world.redlineTripped, 'Sustained redline should trip overheat');
+
+  // Test TachometerSensor equilibrium achievement
+  world.loadStageShell(LEVEL_MANIFEST[0]);
+  const fwA2 = world.flywheels.getById('fw-main');
+  const fwB2 = world.flywheels.getById('fw-aux');
+  fwA2.setRpm(108);
+  fwB2.setRpm(135); // Inside 110..160 target band
+  for (let i = 0; i < 150; i++) {
+    fwA2.setRpm(108);
+    fwB2.setRpm(135);
+    world.objects.update(1 / 60, { world });
+    world._evaluateSafetyAndTargets();
+    if (world.equilibriumAchieved) break;
+  }
+  assert(world.equilibriumAchieved, 'Holding target RPM band should achieve equilibrium');
+});
+
+// 9. InteractiveObject & GovernorControl behaviors
+test('InteractiveObject subclasses and GovernorControl respond accurately', () => {
+  const fw = new Flywheel({ id: 'fw', x: 100, y: 100, inertia: 1.0 });
+  const shaft = new Shaft({ id: 's', flywheelA: fw, engaged: true });
+  const clutch = new ClutchSwitch({ id: 'c', x: 50, y: 50, targetShaft: shaft });
+  const valve = new WindValve({ id: 'v', x: 150, y: 50, targetFlywheel: fw, impulse: 6 });
+  const sensor = new TachometerSensor({
+    id: 't',
+    x: 200,
+    y: 50,
+    targetFlywheel: fw,
+    minRpm: 40,
+    maxRpm: 80,
+  });
+
+  assert(clutch.onClick() && !shaft.engaged, 'ClutchSwitch toggles shaft off');
+  assert(valve.onClick() && fw.getRpm() > 40, 'WindValve accelerates flywheel');
+  sensor.update(0.1, {});
+  assert(sensor.inBand, 'TachometerSensor detects RPM in band');
+
+  const gov = new GovernorControl({ targetShaft: shaft, initialNotchIndex: 2 });
+  assertClose(gov.getNotchValue(), 0.5, 1e-6, 'Initial governor notch 50%');
+  assert(gov.stepNotch(1) && gov.getNotchValue() === 0.75, 'Governor steps to 75%');
+});
+
+// 10. HUDController real-time metrics & overlay synchronization
+test('HUDController updates level, moves, flywheel speed, and state overlays', () => {
+  const bus = new EventBus();
+  const gs = new GameState(bus, GAME_STATES.MENU);
+  const lm = new LevelManager(bus);
+  const world = new EngineWorld(bus);
+
+  // Build minimal DOM fixture in an isolated container
+  const fixture = document.createElement('div');
+  fixture.innerHTML = `
+    <span id="hud-level-label"></span>
+    <span id="hud-moves-label"></span>
+    <span id="hud-speed-pill"><span id="hud-speed-label"></span><span id="hud-speed-fill"></span></span>
+    <span id="hud-state-label"></span>
+    <div id="level-grid"></div>
+    <p id="pause-level-meta"></p>
+    <p id="won-summary"></p>
+    <p id="lost-summary"></p>
+    <button id="btn-pause"></button>
+    <section id="overlay-menu"></section>
+    <section id="overlay-levels" hidden></section>
+    <section id="overlay-pause" hidden></section>
+    <section id="overlay-won" hidden></section>
+    <section id="overlay-lost" hidden></section>
+  `;
+  document.body.appendChild(fixture);
+
+  try {
+    const hud = new HUDController({ eventBus: bus, gameState: gs, levelManager: lm, world });
+    world.loadStageShell(lm.getActiveLevel());
+    gs.transition(GAME_STATES.PLAYING);
+    world.flywheels.getById('fw-aux').setRpm(255);
+    world.emitHudUpdate();
+
+    assert(
+      document.getElementById('hud-level-label').textContent.includes('S-01'),
+      'HUD level label updated'
+    );
+    assert(
+      document.getElementById('hud-moves-label').textContent.includes('12 / 12'),
+      'HUD move budget updated'
+    );
+    assert(
+      document.getElementById('hud-speed-label').textContent.includes('REDLINE!'),
+      'HUD speed warning updated'
+    );
+    assert(
+      document.getElementById('hud-speed-pill').classList.contains('is-redline'),
+      'HUD speed pill has redline class'
+    );
+    assert(document.getElementById('overlay-menu').hidden === true, 'Menu overlay hidden in playing');
+    hud.destroy();
+  } finally {
+    fixture.remove();
+  }
+});
+
+export async function runAllTests() {
+  const results = [];
+  for (const t of tests) {
+    try {
+      await t.fn();
+      results.push({ name: t.name, passed: true });
+    } catch (err) {
+      results.push({ name: t.name, passed: false, error: err?.message || String(err) });
+    }
+  }
+  return results;
+}

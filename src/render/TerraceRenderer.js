@@ -71,9 +71,27 @@ export class TerraceRenderer {
    *   ambiance?: { skyTint?: string, windIntensity?: number, moteCount?: number },
    *   tachometerRatio?: number,
    *   tachometerRpm?: number,
+   *   warningLevel?: 'normal' | 'caution' | 'redline',
+   *   redlineRatio?: number,
+   *   targetBand?: { min: number, max: number } | null,
+   *   maxRpm?: number,
+   *   showStaticFoliage?: boolean,
    * }} options
    */
-  render(ctx, { elapsedSec, ambiance = {}, tachometerRatio = 0, tachometerRpm = 0 }) {
+  render(
+    ctx,
+    {
+      elapsedSec,
+      ambiance = {},
+      tachometerRatio = 0,
+      tachometerRpm = 0,
+      warningLevel = 'normal',
+      redlineRatio = 0.82,
+      targetBand = null,
+      maxRpm = 300,
+      showStaticFoliage = true,
+    }
+  ) {
     const tint = ambiance.skyTint || 'morning';
     const wind = ambiance.windIntensity ?? 0.35;
     const moteCount = Math.min(this.motes.length, ambiance.moteCount ?? 18);
@@ -85,9 +103,16 @@ export class TerraceRenderer {
 
     ctx.drawImage(this._cacheCanvas, 0, 0);
     this._drawLanternGlow(ctx, elapsedSec);
-    this._drawBonsaiTree(ctx, elapsedSec, wind);
+    this._drawBonsaiTree(ctx, elapsedSec, wind, showStaticFoliage);
     this._drawMotes(ctx, moteCount, elapsedSec);
-    this._drawTachometerMotif(ctx, elapsedSec, tachometerRatio, tachometerRpm);
+    this._drawTachometerMotif(ctx, elapsedSec, {
+      ratio: tachometerRatio,
+      rpm: tachometerRpm,
+      warningLevel,
+      redlineRatio,
+      targetBand,
+      maxRpm,
+    });
   }
 
   _buildStaticTerraceCache(tint) {
@@ -283,7 +308,7 @@ export class TerraceRenderer {
     ctx.fillRect(cx - 52, cy - 52, 104, 104);
   }
 
-  _drawBonsaiTree(ctx, elapsedSec, wind) {
+  _drawBonsaiTree(ctx, elapsedSec, wind, showStaticFoliage = true) {
     const cx = 640;
     const rootY = 486;
     const sway = Math.sin(elapsedSec * (1.2 + wind * 1.4)) * (2.5 + wind * 5);
@@ -307,21 +332,22 @@ export class TerraceRenderer {
     ctx.bezierCurveTo(cx - 46, rootY - 64, cx + 38, rootY - 124, cx + 4 + sway * 0.35, rootY - 184);
     ctx.stroke();
 
-    // Secondary branches
+    // Secondary branches reaching toward the interactive canopy pad anchors
     ctx.strokeStyle = TERRACE_PALETTE.trunkBark;
     ctx.lineWidth = 12;
     ctx.beginPath();
     ctx.moveTo(cx - 14, rootY - 96);
-    ctx.quadraticCurveTo(cx - 72, rootY - 118, cx - 105 + sway * 0.5, rootY - 128);
+    ctx.quadraticCurveTo(cx - 72, rootY - 118, cx - 105 + sway * 0.5, rootY - 134);
     ctx.moveTo(cx + 16, rootY - 134);
-    ctx.quadraticCurveTo(cx + 78, rootY - 148, cx + 114 + sway * 0.5, rootY - 156);
+    ctx.quadraticCurveTo(cx + 78, rootY - 148, cx + 114 + sway * 0.5, rootY - 162);
     ctx.stroke();
 
-    // Layered bonsai foliage pads (cloud pruning silhouettes)
-    this._drawFoliagePad(ctx, cx - 112 + sway * 0.65, rootY - 136, 72, 26);
-    this._drawFoliagePad(ctx, cx + 118 + sway * 0.65, rootY - 164, 78, 28);
-    this._drawFoliagePad(ctx, cx + 6 + sway * 0.8, rootY - 212, 108, 38);
-    this._drawFoliagePad(ctx, cx - 22 + sway * 0.9, rootY - 238, 66, 24);
+    if (showStaticFoliage) {
+      this._drawFoliagePad(ctx, cx - 112 + sway * 0.65, rootY - 136, 72, 26);
+      this._drawFoliagePad(ctx, cx + 118 + sway * 0.65, rootY - 164, 78, 28);
+      this._drawFoliagePad(ctx, cx + 6 + sway * 0.8, rootY - 212, 108, 38);
+      this._drawFoliagePad(ctx, cx - 22 + sway * 0.9, rootY - 238, 66, 24);
+    }
     ctx.restore();
   }
 
@@ -359,15 +385,42 @@ export class TerraceRenderer {
 
   /**
    * Brass-and-washi tachometer dial in the bottom-left foreground.
-   * Mirrors the live primary flywheel RPM ratio smoothly.
+   * Renders target band arc, redline hazard zone, live needle, and redline warning lamp.
    */
-  _drawTachometerMotif(ctx, elapsedSec, ratio = 0, rpm = 0) {
+  _drawTachometerMotif(
+    ctx,
+    elapsedSec,
+    {
+      ratio = 0,
+      rpm = 0,
+      warningLevel = 'normal',
+      redlineRatio = 0.82,
+      targetBand = null,
+      maxRpm = 300,
+    } = {}
+  ) {
     const cx = 132;
     const cy = 610;
     const radius = 64;
     const clampedRatio = Math.max(0, Math.min(1, ratio));
+    const isRedline = warningLevel === 'redline';
+    const isCaution = warningLevel === 'caution';
+
+    const startAngle = Math.PI * 0.78;
+    const endAngle = Math.PI * 2.22;
+    const sweepSpan = endAngle - startAngle;
 
     ctx.save();
+    // Pulsing hazard halo when at redline
+    if (isRedline) {
+      const pulse = 0.45 + 0.45 * Math.sin(elapsedSec * 12);
+      ctx.strokeStyle = `rgba(214, 69, 58, ${pulse})`;
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius + 11, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
     // Bezel shadow
     ctx.fillStyle = 'rgba(20, 24, 18, 0.35)';
     ctx.beginPath();
@@ -375,7 +428,7 @@ export class TerraceRenderer {
     ctx.fill();
 
     // Brass outer ring
-    ctx.fillStyle = TERRACE_PALETTE.brassRim;
+    ctx.fillStyle = isRedline ? TERRACE_PALETTE.redline : TERRACE_PALETTE.brassRim;
     ctx.beginPath();
     ctx.arc(cx, cy, radius + 5, 0, Math.PI * 2);
     ctx.fill();
@@ -386,16 +439,44 @@ export class TerraceRenderer {
     ctx.arc(cx, cy, radius - 3, 0, Math.PI * 2);
     ctx.fill();
 
+    // Target equilibrium green arc (if provided)
+    if (targetBand && maxRpm > 0) {
+      const tMin = Math.max(0, Math.min(1, targetBand.min / maxRpm));
+      const tMax = Math.max(0, Math.min(1, targetBand.max / maxRpm));
+      ctx.strokeStyle = 'rgba(94, 140, 82, 0.55)';
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.arc(
+        cx,
+        cy,
+        radius - 11,
+        startAngle + sweepSpan * tMin,
+        startAngle + sweepSpan * tMax
+      );
+      ctx.stroke();
+    }
+
+    // Redline danger zone arc
+    ctx.strokeStyle = 'rgba(214, 69, 58, 0.65)';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(
+      cx,
+      cy,
+      radius - 11,
+      startAngle + sweepSpan * redlineRatio,
+      endAngle
+    );
+    ctx.stroke();
+
     // Dial tick marks (240 deg sweep)
-    const startAngle = Math.PI * 0.78;
-    const endAngle = Math.PI * 2.22;
     const ticks = 12;
     for (let i = 0; i <= ticks; i++) {
       const t = i / ticks;
-      const angle = startAngle + (endAngle - startAngle) * t;
+      const angle = startAngle + sweepSpan * t;
       const inner = i % 3 === 0 ? radius - 16 : radius - 11;
       const outer = radius - 6;
-      ctx.strokeStyle = i >= 9 ? '#b85a42' : TERRACE_PALETTE.inkDark;
+      ctx.strokeStyle = t >= redlineRatio ? TERRACE_PALETTE.redline : TERRACE_PALETTE.inkDark;
       ctx.lineWidth = i % 3 === 0 ? 2.2 : 1.3;
       ctx.beginPath();
       ctx.moveTo(cx + Math.cos(angle) * inner, cy + Math.sin(angle) * inner);
@@ -403,11 +484,12 @@ export class TerraceRenderer {
       ctx.stroke();
     }
 
-    // Live needle angle driven by flywheel speed + subtle idle tremor
-    const sweepAngle = startAngle + (endAngle - startAngle) * clampedRatio;
-    const needleAngle = sweepAngle + Math.sin(elapsedSec * 1.5) * 0.012;
-    ctx.strokeStyle = '#b85a42';
-    ctx.lineWidth = 2.6;
+    // Live needle angle driven by flywheel speed (+ vibration at redline)
+    const sweepAngle = startAngle + sweepSpan * clampedRatio;
+    const jitter = isRedline ? Math.sin(elapsedSec * 38) * 0.045 : Math.sin(elapsedSec * 1.5) * 0.01;
+    const needleAngle = sweepAngle + jitter;
+    ctx.strokeStyle = isRedline ? TERRACE_PALETTE.redline : '#b85a42';
+    ctx.lineWidth = 2.8;
     ctx.beginPath();
     ctx.moveTo(cx, cy);
     ctx.lineTo(
@@ -416,16 +498,24 @@ export class TerraceRenderer {
     );
     ctx.stroke();
 
-    // Center cap + live RPM readout
+    // Center cap + live RPM readout + status lamp
     ctx.fillStyle = TERRACE_PALETTE.inkDark;
     ctx.beginPath();
     ctx.arc(cx, cy, 5.5, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = 'rgba(35, 42, 35, 0.78)';
-    ctx.font = '700 9px Consolas, monospace';
+    ctx.fillStyle = isRedline
+      ? TERRACE_PALETTE.redline
+      : isCaution
+        ? TERRACE_PALETTE.amberWarn
+        : 'rgba(35, 42, 35, 0.85)';
+    ctx.font = '700 10px Consolas, monospace';
     ctx.textAlign = 'center';
-    ctx.fillText(`${Math.round(rpm)} RPM`, cx, cy + 28);
+    ctx.fillText(`${Math.round(rpm)} RPM`, cx, cy + 27);
+
+    if (isRedline || isCaution) {
+      ctx.fillText(isRedline ? 'REDLINE' : 'CAUTION', cx, cy + 39);
+    }
     ctx.restore();
   }
 }

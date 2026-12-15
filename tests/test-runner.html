@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>G1521 — Engine & Mechanics Test Runner</title>
+  <style>
+    body {
+      font-family: Consolas, monospace;
+      background: #1e231f;
+      color: #eef0ea;
+      padding: 24px;
+      line-height: 1.5;
+    }
+    .pass { color: #8ad879; }
+    .fail { color: #ff7b72; }
+  </style>
+</head>
+<body>
+  <h1>G1521 — Bonsai Tachometer Automated Test Suite</h1>
+  <pre id="summary">Running tests...</pre>
+  <ul id="results"></ul>
+
+  <script type="module">
+    import { runAllTests } from './engine.test.js';
+
+    const summaryEl = document.getElementById('summary');
+    const listEl = document.getElementById('results');
+
+    const results = await runAllTests();
+    const passed = results.filter((r) => r.passed).length;
+    const failed = results.length - passed;
+
+    summaryEl.textContent = `TOTAL: ${results.length} | PASSED: ${passed} | FAILED: ${failed}`;
+    summaryEl.dataset.status = failed === 0 ? 'PASS' : 'FAIL';
+
+    for (const r of results) {
+      const li = document.createElement('li');
+      li.className = r.passed ? 'pass' : 'fail';
+      li.textContent = r.passed ? `PASS: ${r.name}` : `FAIL: ${r.name} — ${r.error}`;
+      listEl.appendChild(li);
+    }
+  </script>
+</body>
+</html>

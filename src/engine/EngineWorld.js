@@ -1,6 +1,8 @@
-import { EVENTS, INPUT_ACTIONS } from '../config/constants.js';
+import { EVENTS, INPUT_ACTIONS, PHYSICS } from '../config/constants.js';
 import { CollisionSystem } from '../physics/Collision.js';
+import { CanopySystem } from './CanopySystem.js';
 import { FlywheelSystem } from './Flywheel.js';
+import { GovernorControl } from './GovernorControl.js';
 import {
   ClutchSwitch,
   InteractiveObjectSystem,
@@ -11,8 +13,9 @@ import {
 import { ShaftSystem } from './Shaft.js';
 
 /**
- * Integrates FlywheelSystem, ShaftSystem, InteractiveObjectSystem, CollisionSystem,
- * and Move Budget management for the active stage shell or level.
+ * Integrates FlywheelSystem, ShaftSystem, CanopySystem, GovernorControl,
+ * InteractiveObjectSystem, CollisionSystem, Redline monitoring, and Move Budget
+ * for Bonsai Tachometer.
  */
 export class EngineWorld {
   /**
@@ -22,27 +25,42 @@ export class EngineWorld {
     this.eventBus = eventBus;
     this.flywheels = new FlywheelSystem();
     this.shafts = new ShaftSystem();
+    this.canopy = new CanopySystem();
     this.objects = new InteractiveObjectSystem();
     this.collisions = new CollisionSystem();
+    this.governorControl = null;
 
     this.activeLevel = null;
     this.moveBudget = 0;
     this.movesUsed = 0;
     this.activeContacts = [];
     this.selectedFlywheelId = null;
+
+    this.lastWarningLevel = 'normal';
+    this.redlineTripped = false;
+    this.equilibriumAchieved = false;
   }
 
   clear() {
     this.flywheels.clear();
     this.shafts.clear();
+    this.canopy.clear();
     this.objects.clear();
     this.collisions.clear();
+    this.governorControl = null;
     this.activeContacts = [];
     this.selectedFlywheelId = null;
+    this.lastWarningLevel = 'normal';
+    this.redlineTripped = false;
+    this.equilibriumAchieved = false;
   }
 
   getMovesRemaining() {
     return Math.max(0, this.moveBudget - this.movesUsed);
+  }
+
+  hasMovesRemaining(cost = 1) {
+    return this.getMovesRemaining() >= cost;
   }
 
   /**
@@ -52,7 +70,7 @@ export class EngineWorld {
    */
   consumeMove(cost = 1) {
     if (cost <= 0) return true;
-    if (this.getMovesRemaining() < cost) return false;
+    if (!this.hasMovesRemaining(cost)) return false;
     this.movesUsed += cost;
     this.eventBus.emit(EVENTS.MOVE_CONSUMED, {
       cost,
@@ -65,27 +83,30 @@ export class EngineWorld {
   }
 
   /**
-   * Initialize the reusable calibration workbench for the selected level metadata.
-   * Complete puzzle levels are intentionally deferred; this wires all engine systems
-   * (flywheels, shafts, interactive objects, collisions, move budget, and HUD speed).
+   * Initialize the interactive Terrace Calibration Rig for the selected stage metadata.
+   * Complete puzzle levels are intentionally deferred; all core mechanics
+   * (canopy pruning, shaft speed governing, coupled flywheels, redline limits,
+   * move budget, and collision detection) are active and connected.
    * @param {Object} levelConfig
    */
   loadStageShell(levelConfig) {
     this.clear();
     this.activeLevel = levelConfig;
-    this.moveBudget = levelConfig?.moveBudget ?? 10;
+    this.moveBudget = levelConfig?.moveBudget ?? 12;
     this.movesUsed = 0;
 
-    // 1. Reusable Flywheels
+    // 1. Coupled Flywheels (FW-A driven on left, FW-B monitored on right)
     const primaryWheel = this.flywheels.add({
       id: 'fw-main',
       label: 'FW-A',
-      x: 410,
-      y: 255,
-      radius: 58,
+      x: 345,
+      y: 265,
+      radius: 56,
       inertia: 1.2,
-      damping: 0.24,
-      maxRpm: 300,
+      damping: 0.18,
+      maxRpm: PHYSICS.DEFAULT_MAX_RPM,
+      warningRpm: PHYSICS.DEFAULT_WARNING_RPM,
+      redlineRpm: PHYSICS.DEFAULT_REDLINE_RPM,
       initialRpm: 0,
       isPrimary: true,
       spokeCount: 5,
@@ -94,12 +115,14 @@ export class EngineWorld {
     const secondaryWheel = this.flywheels.add({
       id: 'fw-aux',
       label: 'FW-B',
-      x: 870,
-      y: 255,
-      radius: 44,
+      x: 935,
+      y: 265,
+      radius: 46,
       inertia: 0.85,
-      damping: 0.28,
-      maxRpm: 300,
+      damping: 0.2,
+      maxRpm: PHYSICS.DEFAULT_MAX_RPM,
+      warningRpm: PHYSICS.DEFAULT_WARNING_RPM,
+      redlineRpm: PHYSICS.DEFAULT_REDLINE_RPM,
       initialRpm: 0,
       isPrimary: false,
       spokeCount: 4,
@@ -108,26 +131,82 @@ export class EngineWorld {
     this.selectedFlywheelId = primaryWheel.id;
     primaryWheel.isSelected = true;
 
-    // 2. Reusable Shaft linking FW-A and FW-B
+    // 2. Coupled Shaft connecting FW-A and FW-B with governor drive
     const mainShaft = this.shafts.add({
       id: 'shaft-main',
-      label: 'Shaft-1',
+      label: 'Main Shaft',
       flywheelA: primaryWheel,
       flywheelB: secondaryWheel,
-      gearRatio: 1.3,
+      gearRatio: 1.25,
       efficiency: 0.96,
       direction: 1,
       engaged: true,
+      governorDrive: 0.5,
+      maxDriveTorque: 24,
       collidable: true,
     });
 
-    // 3. Reusable Interactive Objects
+    // 3. Interactive Shaft Governor & Ratio Control Deck
+    this.governorControl = new GovernorControl({
+      x: 248,
+      y: 558,
+      targetShaft: mainShaft,
+      initialNotchIndex: 2, // 50% drive
+    });
+
+    // 4. Interactive Bonsai Canopy Pads coupled to Flywheels (aligned to bonsai branches)
+    this.canopy.addPad({
+      id: 'pad-left',
+      label: 'Left Pad',
+      hotkey: '1',
+      x: 528,
+      y: 350,
+      radius: 66,
+      stages: 3,
+      initialStage: 3,
+      dragPerStage: 0.14,
+      inertiaPerStage: 0.1,
+      linkedFlywheel: primaryWheel,
+      moveCost: 1,
+    });
+
+    this.canopy.addPad({
+      id: 'pad-crown',
+      label: 'Crown',
+      hotkey: '2',
+      x: 646,
+      y: 274,
+      radius: 86,
+      stages: 3,
+      initialStage: 3,
+      dragPerStage: 0.14,
+      inertiaPerStage: 0.1,
+      linkedFlywheel: primaryWheel,
+      moveCost: 1,
+    });
+
+    this.canopy.addPad({
+      id: 'pad-right',
+      label: 'Right Pad',
+      hotkey: '3',
+      x: 758,
+      y: 322,
+      radius: 70,
+      stages: 3,
+      initialStage: 3,
+      dragPerStage: 0.14,
+      inertiaPerStage: 0.1,
+      linkedFlywheel: secondaryWheel,
+      moveCost: 1,
+    });
+
+    // 5. Interactive Objects (Wind Valve, Clutch Switch, Tachometer Sensor, Stone Bumper)
     this.objects.add(
       new WindValve({
         id: 'valve-cw',
         label: 'IMPULSE +',
-        x: 270,
-        y: 255,
+        x: 215,
+        y: 265,
         targetFlywheel: primaryWheel,
         impulse: 8.5,
         moveCost: 1,
@@ -139,7 +218,7 @@ export class EngineWorld {
         id: 'clutch-main',
         label: 'Clutch',
         x: 640,
-        y: 185,
+        y: 162,
         targetShaft: mainShaft,
         moveCost: 1,
       })
@@ -150,8 +229,8 @@ export class EngineWorld {
       new TachometerSensor({
         id: 'sensor-main',
         label: 'Sensor',
-        x: 995,
-        y: 255,
+        x: 1065,
+        y: 265,
         targetFlywheel: secondaryWheel,
         minRpm: band.min,
         maxRpm: band.max,
@@ -162,14 +241,14 @@ export class EngineWorld {
       new StoneBumper({
         id: 'bumper-demo',
         label: 'DRAG STONE',
-        x: 780,
-        y: 455,
+        x: 865,
+        y: 485,
         radius: 24,
         draggable: true,
       })
     );
 
-    // 4. Register collidables in CollisionSystem
+    // 6. Register collidables in CollisionSystem
     this.collisions.register(primaryWheel, { layer: 'flywheel', ignoreIds: ['shaft-main'] });
     this.collisions.register(secondaryWheel, { layer: 'flywheel', ignoreIds: ['shaft-main'] });
     this.collisions.register(mainShaft, {
@@ -186,18 +265,23 @@ export class EngineWorld {
   }
 
   /**
-   * Step engine simulation, pointer/keyboard interactions, and collision detection.
+   * Step engine simulation, pointer/keyboard interactions, coupled physics, and collisions.
    * @param {number} dt
    * @param {import('../core/InputManager.js').InputManager} input
    */
   step(dt, input) {
-    this._handleInput(dt, input);
+    this._handleInput(input);
 
+    this.canopy.syncFlywheelLoads();
+    this.shafts.applyAllGovernorTorques();
     this.flywheels.update(dt);
+    this.shafts.solveAllCouplings();
     this.shafts.update(dt);
+
+    const wind = this.activeLevel?.ambiance?.windIntensity ?? 0.35;
+    this.canopy.update(dt, wind);
     this.objects.update(dt, { world: this });
 
-    // Pairwise collision detection across flywheels, shafts, and interactive objects
     this.activeContacts = this.collisions.detectAll({ notify: true });
     if (this.activeContacts.length > 0) {
       this.eventBus.emit(EVENTS.COLLISION_DETECTED, {
@@ -206,79 +290,218 @@ export class EngineWorld {
       });
     }
 
+    this._evaluateSafetyAndTargets();
     this.emitHudUpdate();
   }
 
-  _handleInput(dt, input) {
+  _tryPrunePad(pad) {
+    if (!pad || !pad.canPrune()) return false;
+    if (!this.hasMovesRemaining(pad.moveCost)) return false;
+    if (!this.canopy.prunePad(pad)) return false;
+
+    this.consumeMove(pad.moveCost);
+    this.eventBus.emit(EVENTS.CANOPY_PRUNED, {
+      pad,
+      remainingStage: pad.stage,
+    });
+    return true;
+  }
+
+  _tryStepGovernor(delta) {
+    if (!this.governorControl || !this.hasMovesRemaining(1)) return false;
+    const changed = this.governorControl.stepNotch(delta);
+    if (!changed) return false;
+
+    this.consumeMove(1);
+    this.eventBus.emit(EVENTS.GOVERNOR_CHANGED, {
+      notchIndex: this.governorControl.notchIndex,
+      drive: this.governorControl.getNotchValue(),
+    });
+    return true;
+  }
+
+  _tryStepRatio(delta) {
+    const mainShaft = this.shafts.getById('shaft-main');
+    if (!mainShaft || !this.hasMovesRemaining(1)) return false;
+    if (!mainShaft.stepGearRatio(delta)) return false;
+    this.consumeMove(1);
+    return true;
+  }
+
+  _tryToggleClutch() {
+    const clutch = this.objects.getById('clutch-main');
+    if (!clutch || !this.hasMovesRemaining(clutch.moveCost)) return false;
+    if (!clutch.onClick()) return false;
+    this.consumeMove(clutch.moveCost);
+    this.eventBus.emit(EVENTS.OBJECT_INTERACTED, { object: clutch });
+    return true;
+  }
+
+  _handleInput(input) {
+    if (!input) return;
     const pointer = input.getPointer();
 
-    // Pointer hover & click on flywheels
+    // 1. Governor Control Deck pointer interaction
+    this.governorControl?.handlePointer(pointer, {
+      onGovernorCommit: (notchIndex, drive) => {
+        if (!this.consumeMove(1)) {
+          // Revert if out of moves
+          this.governorControl.setNotchIndex(this.governorControl._dragStartNotch);
+          return;
+        }
+        this.eventBus.emit(EVENTS.GOVERNOR_CHANGED, { notchIndex, drive });
+      },
+      onRatioShift: () => {
+        if (!this.consumeMove(1)) return;
+      },
+      onClutchToggle: () => {
+        this.consumeMove(1);
+      },
+    });
+
+    // 2. Canopy pruning via pointer click (only if not clicking governor deck)
+    const clickingGovernor = Boolean(this.governorControl?.hoveredControl || this.governorControl?.draggingSlider);
+    if (!clickingGovernor) {
+      this.canopy.handlePointer(pointer, {
+        onPrune: (pad) => this._tryPrunePad(pad),
+      });
+    }
+
+    // 3. Flywheel hover, click selection, and mouse wheel speed governance
     const hoveredFw = pointer.inside ? this.flywheels.pickAt(pointer.x, pointer.y) : null;
     for (const fw of this.flywheels.getAll()) {
       fw.isHovered = fw === hoveredFw;
     }
 
-    if (pointer.justPressed && hoveredFw) {
+    if (pointer.justPressed && hoveredFw && !this.canopy.hoveredPad && !clickingGovernor) {
       this.selectedFlywheelId = hoveredFw.id;
       for (const fw of this.flywheels.getAll()) {
         fw.isSelected = fw.id === hoveredFw.id;
       }
     }
 
-    // Pointer hover/click/drag on interactive objects (respects move budget)
-    this.objects.handlePointer(pointer, {
-      onAction: (obj) => {
-        if (obj.moveCost > 0) {
-          this.consumeMove(obj.moveCost);
-        }
-        this.eventBus.emit(EVENTS.OBJECT_INTERACTED, { object: obj });
-      },
-    });
+    // 4. Interactive objects (WindValve, ClutchSwitch, StoneBumper)
+    if (!clickingGovernor && !this.canopy.hoveredPad) {
+      this.objects.handlePointer(pointer, {
+        onAction: (obj) => {
+          if (obj.moveCost > 0 && !this.consumeMove(obj.moveCost)) {
+            return;
+          }
+          this.eventBus.emit(EVENTS.OBJECT_INTERACTED, { object: obj });
+        },
+      });
+    }
 
-    // Keyboard torque controls on the selected flywheel
+    // 5. Keyboard Controls for Shaft Governing, Flywheel Trim, Ratio, Clutch, and Canopy Pruning
+    if (input.wasPressed(INPUT_ACTIONS.GOVERNOR_UP)) {
+      this._tryStepGovernor(1);
+    } else if (input.wasPressed(INPUT_ACTIONS.GOVERNOR_DOWN)) {
+      this._tryStepGovernor(-1);
+    }
+
+    if (input.wasPressed(INPUT_ACTIONS.RATIO_UP)) {
+      this._tryStepRatio(1);
+    } else if (input.wasPressed(INPUT_ACTIONS.RATIO_DOWN)) {
+      this._tryStepRatio(-1);
+    }
+
+    if (input.wasPressed(INPUT_ACTIONS.TOGGLE_CLUTCH)) {
+      this._tryToggleClutch();
+    }
+
+    if (input.wasPressed(INPUT_ACTIONS.PRUNE_PAD_1)) {
+      this._tryPrunePad(this.canopy.getPadById('pad-left'));
+    } else if (input.wasPressed(INPUT_ACTIONS.PRUNE_PAD_2)) {
+      this._tryPrunePad(this.canopy.getPadById('pad-crown'));
+    } else if (input.wasPressed(INPUT_ACTIONS.PRUNE_PAD_3)) {
+      this._tryPrunePad(this.canopy.getPadById('pad-right'));
+    }
+
+    if (input.wasPressed(INPUT_ACTIONS.CYCLE_FLYWHEEL)) {
+      const list = this.flywheels.getAll();
+      if (list.length > 0) {
+        const idx = list.findIndex((fw) => fw.id === this.selectedFlywheelId);
+        const next = list[(idx + 1) % list.length];
+        this.selectedFlywheelId = next.id;
+        for (const fw of list) {
+          fw.isSelected = fw.id === next.id;
+        }
+      }
+    }
+
+    // Discrete manual flywheel trim impulse (A/D or Left/Right) + Mouse Wheel
     const selectedFw =
       this.flywheels.getById(this.selectedFlywheelId) || this.flywheels.getPrimary();
     if (selectedFw) {
-      const torqueMag = 16;
-      if (input.isDown(INPUT_ACTIONS.SPIN_CW)) {
-        selectedFw.applyTorque(torqueMag);
-      } else if (input.isDown(INPUT_ACTIONS.SPIN_CCW)) {
-        selectedFw.applyTorque(-torqueMag);
+      if (input.wasPressed(INPUT_ACTIONS.SPIN_CW) && this.consumeMove(1)) {
+        selectedFw.applyAngularImpulse(6.5);
+      } else if (input.wasPressed(INPUT_ACTIONS.SPIN_CCW) && this.consumeMove(1)) {
+        selectedFw.applyAngularImpulse(-6.5);
       }
 
-      // Mouse wheel fine-tunes selected flywheel speed
       const wheel = input.getWheelDelta();
       if (wheel !== 0 && pointer.inside) {
-        selectedFw.applyAngularImpulse(wheel < 0 ? 1.8 : -1.8);
+        this._tryStepGovernor(wheel < 0 ? 1 : -1);
       }
     }
+  }
 
-    // Space toggles the clutch switch if moves remain
-    if (input.wasPressed(INPUT_ACTIONS.TOGGLE_PRIMARY_CLUTCH)) {
-      const clutch = this.objects.getById('clutch-main');
-      if (clutch && this.getMovesRemaining() >= clutch.moveCost) {
-        if (clutch.onClick()) {
-          this.consumeMove(clutch.moveCost);
-          this.eventBus.emit(EVENTS.OBJECT_INTERACTED, { object: clutch });
-        }
-      }
+  _evaluateSafetyAndTargets() {
+    const worst = this.flywheels.getWorstWarningState();
+    if (worst.level !== this.lastWarningLevel) {
+      this.lastWarningLevel = worst.level;
+      this.eventBus.emit(EVENTS.REDLINE_WARNING, worst);
     }
 
-    // Prevent unused-parameter lint issues while keeping dt available
-    void dt;
+    if (!this.redlineTripped && worst.maxRedlineTimer >= PHYSICS.REDLINE_TOLERANCE_SEC) {
+      this.redlineTripped = true;
+      this.eventBus.emit(EVENTS.REDLINE_TRIPPED, {
+        redlineTimer: worst.maxRedlineTimer,
+      });
+    }
+
+    const sensor = this.objects.getById('sensor-main');
+    if (
+      sensor &&
+      !this.equilibriumAchieved &&
+      worst.level !== 'redline' &&
+      sensor.dwellSec >= PHYSICS.EQUILIBRIUM_HOLD_SEC
+    ) {
+      this.equilibriumAchieved = true;
+    }
   }
 
   getHudSnapshot() {
     const primary = this.flywheels.getPrimary();
-    const speedRpm = primary ? primary.getRpm() : 0;
-    const maxRpm = primary ? primary.maxRpm : 300;
+    const aux = this.flywheels.getById('fw-aux');
+    const shaft = this.shafts.getById('shaft-main');
+    const sensor = this.objects.getById('sensor-main');
+    const worst = this.flywheels.getWorstWarningState();
+
+    // Display monitored speed (primary or driven wheel) accurately
+    const primaryRpm = primary ? primary.getRpm() : 0;
+    const auxRpm = aux ? aux.getRpm() : 0;
+    const maxRpm = primary ? primary.maxRpm : PHYSICS.DEFAULT_MAX_RPM;
+
     return {
       levelCode: this.activeLevel?.code ?? 'S-01',
       levelTitle: this.activeLevel?.title ?? 'Terrace',
       movesRemaining: this.getMovesRemaining(),
       moveBudget: this.moveBudget,
-      flywheelRpm: speedRpm,
+      flywheelRpm: primaryRpm,
+      auxFlywheelRpm: auxRpm,
+      flywheelSignedRpm: primary ? primary.getSignedRpm() : 0,
       flywheelMaxRpm: maxRpm,
+      warningLevel: worst.level,
+      redlineProgress: Math.min(1, worst.maxRedlineTimer / PHYSICS.REDLINE_TOLERANCE_SEC),
+      governorPct: this.governorControl ? Math.round(this.governorControl.getNotchValue() * 100) : 0,
+      gearRatio: shaft ? shaft.gearRatio : 1,
+      clutchEngaged: shaft ? shaft.engaged : true,
+      targetBand: sensor ? { min: sensor.minRpm, max: sensor.maxRpm } : null,
+      sensorInBand: sensor ? sensor.inBand : false,
+      equilibriumProgress: sensor
+        ? Math.min(1, sensor.dwellSec / PHYSICS.EQUILIBRIUM_HOLD_SEC)
+        : 0,
       contactCount: this.activeContacts.length,
     };
   }
@@ -290,9 +513,10 @@ export class EngineWorld {
   render(ctx, alpha = 1) {
     this.shafts.render(ctx, alpha);
     this.flywheels.render(ctx, alpha);
+    this.canopy.render(ctx);
     this.objects.render(ctx, alpha);
+    this.governorControl?.render(ctx);
 
-    // Subtle visual contact indicators when collisions occur
     if (this.activeContacts.length > 0) {
       ctx.save();
       for (const { contact } of this.activeContacts) {

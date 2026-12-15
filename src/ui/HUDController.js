@@ -22,6 +22,7 @@ export class HUDController {
     this.el = {
       hudLevelLabel: document.getElementById('hud-level-label'),
       hudMovesLabel: document.getElementById('hud-moves-label'),
+      hudSpeedPill: document.getElementById('hud-speed-pill'),
       hudSpeedLabel: document.getElementById('hud-speed-label'),
       hudSpeedFill: document.getElementById('hud-speed-fill'),
       hudStateLabel: document.getElementById('hud-state-label'),
@@ -214,14 +215,24 @@ export class HUDController {
     }
 
     const rpmRounded = Math.round(snapshot.flywheelRpm || 0);
+    const auxRounded = Math.round(snapshot.auxFlywheelRpm || 0);
+    const warning = snapshot.warningLevel || 'normal';
+
     if (this.el.hudSpeedLabel) {
-      this.el.hudSpeedLabel.textContent = `Speed: ${rpmRounded} RPM`;
+      const warnSuffix = warning === 'redline' ? ' · REDLINE!' : warning === 'caution' ? ' · CAUTION' : '';
+      this.el.hudSpeedLabel.textContent = `Speed: ${rpmRounded} / ${auxRounded} RPM${warnSuffix}`;
+    }
+
+    if (this.el.hudSpeedPill) {
+      this.el.hudSpeedPill.classList.toggle('is-caution', warning === 'caution');
+      this.el.hudSpeedPill.classList.toggle('is-redline', warning === 'redline');
     }
 
     if (this.el.hudSpeedFill) {
+      const displayRpm = Math.max(snapshot.flywheelRpm || 0, snapshot.auxFlywheelRpm || 0);
       const pct = Math.min(
         100,
-        Math.max(0, ((snapshot.flywheelRpm || 0) / Math.max(1, snapshot.flywheelMaxRpm || 300)) * 100)
+        Math.max(0, (displayRpm / Math.max(1, snapshot.flywheelMaxRpm || 300)) * 100)
       );
       this.el.hudSpeedFill.style.width = `${pct.toFixed(1)}%`;
     }
@@ -256,8 +267,11 @@ export class HUDController {
       this.el.hudLevelLabel.textContent = `Level: ${activeLevel.code} · ${activeLevel.title}`;
       this.el.hudMovesLabel.textContent = `Moves: ${activeLevel.moveBudget} / ${activeLevel.moveBudget}`;
       this.el.hudMovesLabel.classList.remove('is-low');
-      if (this.el.hudSpeedLabel) this.el.hudSpeedLabel.textContent = 'Speed: 0 RPM';
+      if (this.el.hudSpeedLabel) this.el.hudSpeedLabel.textContent = 'Speed: 0 / 0 RPM';
       if (this.el.hudSpeedFill) this.el.hudSpeedFill.style.width = '0%';
+      if (this.el.hudSpeedPill) {
+        this.el.hudSpeedPill.classList.remove('is-caution', 'is-redline');
+      }
     }
 
     if (this.el.pauseLevelMeta) {
