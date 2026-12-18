@@ -28,6 +28,7 @@ export class CanvasManager {
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(this._handleResize);
       this.resizeObserver.observe(this.container);
+      this.resizeObserver.observe(this.canvas);
     }
     window.addEventListener('resize', this._handleResize);
   }

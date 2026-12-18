@@ -47,11 +47,12 @@ body {
 
 .app-shell {
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   width: 100vw;
   height: 100dvh;
-  padding: clamp(8px, 1.4vw, 18px);
-  gap: clamp(8px, 1.1vh, 14px);
+  padding: clamp(6px, 1.4vw, 18px);
+  gap: clamp(6px, 1.1vh, 14px);
+  overflow: hidden;
 }
 
 /* Top HUD Ribbon */
@@ -59,12 +60,14 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   padding: 8px 14px;
   background: rgba(24, 29, 25, 0.78);
   border: 1px solid rgba(199, 156, 110, 0.22);
   border-radius: var(--radius-md);
   backdrop-filter: blur(8px);
+  min-width: 0;
 }
 
 .hud-brand {
@@ -72,6 +75,7 @@ body {
   align-items: center;
   gap: 10px;
   min-width: 0;
+  flex: 1 1 auto;
 }
 
 .hud-badge {
@@ -105,12 +109,14 @@ body {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+  min-width: 0;
 }
 
 .hud-pill {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  max-width: 100%;
   padding: 4px 10px;
   border-radius: 999px;
   background: rgba(94, 140, 82, 0.18);
@@ -119,6 +125,8 @@ body {
   font-size: 0.78rem;
   font-weight: 600;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .hud-pill--moves {
@@ -191,10 +199,12 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 /* Single-screen centered 16:9 Stage */
 .stage-viewport {
+  container-type: size;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -202,13 +212,14 @@ body {
   min-height: 0;
   width: 100%;
   height: 100%;
+  overflow: hidden;
 }
 
 .stage-frame {
   position: relative;
-  width: min(100%, calc((100dvh - 130px) * 16 / 9));
+  width: min(100%, 100cqw, calc(100cqh * 16 / 9));
+  height: min(100%, 100cqh, calc(100cqw * 9 / 16));
   aspect-ratio: 16 / 9;
-  max-height: 100%;
   border-radius: var(--radius-lg);
   overflow: hidden;
   border: 2px solid rgba(199, 156, 110, 0.36);
@@ -251,7 +262,8 @@ body {
   width: min(100%, 480px);
   max-height: 100%;
   overflow-y: auto;
-  padding: clamp(18px, 2.8vw, 28px);
+  overscroll-behavior: contain;
+  padding: clamp(14px, 2.5vw, 28px);
   border-radius: var(--radius-lg);
   background: var(--washi-paper);
   border: 1px solid var(--washi-border);
@@ -497,12 +509,105 @@ kbd {
   color: rgba(232, 228, 214, 0.68);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 1120px) {
+  .hud-brand {
+    order: 1;
+  }
+
+  .hud-actions {
+    order: 2;
+  }
+
   .hud-status {
+    order: 3;
+    flex: 1 0 100%;
+    padding-top: 2px;
+  }
+}
+
+@media (max-width: 720px) {
+  .terrace-hud {
+    padding: 7px 10px;
+    gap: 6px 8px;
+  }
+
+  .hud-badge {
     display: none;
   }
 
-  .stage-frame {
-    width: 100%;
+  .hud-pill {
+    padding: 3px 8px;
+    font-size: 0.72rem;
+    gap: 6px;
+  }
+
+  .speed-meter {
+    width: 38px;
+  }
+
+  .hud-actions {
+    gap: 6px;
+  }
+
+  .hud-actions .btn {
+    padding: 5px 10px;
+    font-size: 0.76rem;
+  }
+
+  .stage-overlay {
+    padding: 8px;
+  }
+
+  .washi-card {
+    padding: 12px 14px;
+    border-radius: var(--radius-md);
+  }
+
+  .card-heading {
+    font-size: 1.05rem;
+    margin-bottom: 6px;
+  }
+
+  .card-heading--sm {
+    font-size: 1rem;
+  }
+
+  .card-copy {
+    font-size: 0.8rem;
+    line-height: 1.35;
+    margin-bottom: 10px;
+  }
+
+  .card-actions {
+    gap: 8px;
+  }
+
+  .card-actions .btn {
+    padding: 6px 12px;
+    font-size: 0.8rem;
+  }
+
+  .control-hint {
+    display: none;
+  }
+
+  .terrace-footer {
+    font-size: 0.66rem;
+  }
+}
+
+@media (max-width: 440px) {
+  #hud-state-label,
+  .speed-meter {
+    display: none;
+  }
+
+  .hud-status {
+    gap: 5px;
+  }
+
+  .hud-pill {
+    font-size: 0.68rem;
+    padding: 2px 7px;
   }
 }
