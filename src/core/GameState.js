@@ -15,6 +15,7 @@ export class GameState {
     this.previous = null;
     this.elapsedInState = 0;
     this.outcome = null;
+    this._lastOutcome = null;
 
     /** @type {Map<string, { onEnter?: Function, onExit?: Function }>} */
     this.handlers = new Map();
@@ -62,10 +63,18 @@ export class GameState {
     this.previous = this.current;
     this.current = nextState;
     this.elapsedInState = 0;
-    this.outcome =
-      nextState === GAME_STATES.WON || nextState === GAME_STATES.LOST
-        ? { state: nextState, reason: context.reason || '', ...context }
-        : null;
+    if (nextState === GAME_STATES.WON || nextState === GAME_STATES.LOST) {
+      const preservedReason =
+        context.reason ||
+        (this._lastOutcome?.state === nextState ? this._lastOutcome.reason : '');
+      this.outcome = { state: nextState, reason: preservedReason, ...context };
+      this._lastOutcome = this.outcome;
+    } else {
+      this.outcome = null;
+      if (nextState === GAME_STATES.PLAYING || nextState === GAME_STATES.MENU) {
+        this._lastOutcome = null;
+      }
+    }
 
     const nextHandler = this.handlers.get(this.current);
     if (nextHandler?.onEnter) {

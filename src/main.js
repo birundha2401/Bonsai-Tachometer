@@ -104,11 +104,15 @@ export class BonsaiTachometerApp {
   _processGlobalInput() {
     if (this.input.wasPressed(INPUT_ACTIONS.LEVEL_MENU)) {
       if (this.gameState.is(GAME_STATES.LEVEL_SELECT)) {
-        const target =
-          this.gameState.previous === GAME_STATES.PLAYING ||
-          this.gameState.previous === GAME_STATES.PAUSED
-            ? this.gameState.previous
-            : GAME_STATES.MENU;
+        const returnable = [
+          GAME_STATES.PLAYING,
+          GAME_STATES.PAUSED,
+          GAME_STATES.WON,
+          GAME_STATES.LOST,
+        ];
+        const target = returnable.includes(this.gameState.previous)
+          ? this.gameState.previous
+          : GAME_STATES.MENU;
         this.gameState.transition(target);
       } else {
         this.gameState.transition(GAME_STATES.LEVEL_SELECT);

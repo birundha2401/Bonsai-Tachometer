@@ -67,6 +67,19 @@ export class HUDController {
     this.gameState.transition(GAME_STATES.PLAYING);
   }
 
+  _exitLevelSelect() {
+    const returnable = [
+      GAME_STATES.PLAYING,
+      GAME_STATES.PAUSED,
+      GAME_STATES.WON,
+      GAME_STATES.LOST,
+    ];
+    const returnTarget = returnable.includes(this.gameState.previous)
+      ? this.gameState.previous
+      : GAME_STATES.MENU;
+    this.gameState.transition(returnTarget);
+  }
+
   _bindDomEvents() {
     this.el.btnStart?.addEventListener('click', () => this._startActiveLevel());
 
@@ -76,25 +89,13 @@ export class HUDController {
 
     this.el.btnLevels?.addEventListener('click', () => {
       if (this.gameState.is(GAME_STATES.LEVEL_SELECT)) {
-        const returnTarget =
-          this.gameState.previous === GAME_STATES.PLAYING ||
-          this.gameState.previous === GAME_STATES.PAUSED
-            ? this.gameState.previous
-            : GAME_STATES.MENU;
-        this.gameState.transition(returnTarget);
+        this._exitLevelSelect();
       } else {
         this.gameState.transition(GAME_STATES.LEVEL_SELECT);
       }
     });
 
-    this.el.btnLevelsBack?.addEventListener('click', () => {
-      const returnTarget =
-        this.gameState.previous === GAME_STATES.PAUSED ||
-        this.gameState.previous === GAME_STATES.PLAYING
-          ? this.gameState.previous
-          : GAME_STATES.MENU;
-      this.gameState.transition(returnTarget);
-    });
+    this.el.btnLevelsBack?.addEventListener('click', () => this._exitLevelSelect());
 
     this.el.btnPause?.addEventListener('click', () => {
       if (this.gameState.is(GAME_STATES.PLAYING)) {
@@ -306,17 +307,11 @@ export class HUDController {
   _setOverlayVisibility(element, isVisible) {
     if (!element) return;
     if (isVisible) {
-      const wasHidden = element.hidden;
-      element.hidden = false;
-      if (wasHidden) {
-        requestAnimationFrame(() => {
-          if (!element.hidden) {
-            element.classList.add('is-active');
-          }
-        });
-      } else {
-        element.classList.add('is-active');
+      if (element.hidden) {
+        element.hidden = false;
+        void element.offsetWidth;
       }
+      element.classList.add('is-active');
     } else {
       element.classList.remove('is-active');
       element.hidden = true;
