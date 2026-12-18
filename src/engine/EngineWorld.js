@@ -663,6 +663,7 @@ export class EngineWorld {
       levelCode: this.activeLevel?.code ?? 'S-01',
       levelTitle: this.activeLevel?.title ?? 'Terrace',
       movesRemaining: this.getMovesRemaining(),
+      movesUsed: this.movesUsed,
       moveBudget: this.moveBudget,
       flywheelRpm: primaryRpm,
       auxFlywheelRpm: auxRpm,

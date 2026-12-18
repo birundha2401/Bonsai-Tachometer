@@ -596,6 +596,32 @@ test('SoundSystem toggles mute state and handles gameplay events safely', () => 
   sound.destroy();
 });
 
+// 12. LevelManager localStorage progress persistence & best moves preservation
+test('LevelManager persists completed stages and lowest bestMovesUsed in localStorage', () => {
+  const testKey = 'bonsai_test_progress_' + Date.now();
+  try {
+    const bus = new EventBus();
+    const lm1 = new LevelManager(bus, { storageKey: testKey });
+    lm1.markCompleted(1, { movesUsed: 5, movesRemaining: 7, moveBudget: 12 });
+    // Worse score must not overwrite better bestMovesUsed
+    lm1.markCompleted(1, { movesUsed: 9, movesRemaining: 3, moveBudget: 12 });
+    // Better score updates bestMovesUsed
+    lm1.markCompleted(1, { movesUsed: 3, movesRemaining: 9, moveBudget: 12 });
+    // Worse score again must not overwrite
+    lm1.markCompleted(1, { movesUsed: 6, movesRemaining: 6, moveBudget: 12 });
+
+    const lm2 = new LevelManager(new EventBus(), { storageKey: testKey });
+    const s1 = lm2.getAllLevels()[0];
+    assert(s1.completed === true, 'Completed state restored from localStorage');
+    assert(s1.bestMovesUsed === 3, `Expected bestMovesUsed=3, got ${s1.bestMovesUsed}`);
+    assert(lm2.getAllLevels()[1].completed === false, 'Uncompleted stages stay false');
+  } finally {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(testKey);
+    }
+  }
+});
+
 export async function runAllTests() {
   const results = [];
   for (const t of tests) {

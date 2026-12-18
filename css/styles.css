@@ -365,6 +365,21 @@ kbd {
   box-shadow: 0 0 0 2px var(--brass-glow);
 }
 
+.level-card.is-completed {
+  border-color: rgba(52, 89, 52, 0.45);
+  background: rgba(242, 249, 238, 0.82);
+}
+
+.level-card__badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  background: rgba(52, 89, 52, 0.16);
+  border: 1px solid rgba(52, 89, 52, 0.35);
+  color: var(--moss-deep);
+}
+
 .level-card:disabled {
   opacity: 0.52;
   cursor: not-allowed;

@@ -185,19 +185,30 @@ export class HUDController {
       if (level.id === active.id) {
         card.classList.add('is-selected');
       }
+      if (level.completed) {
+        card.classList.add('is-completed');
+      }
       card.disabled = !level.unlocked;
       card.setAttribute('role', 'listitem');
 
-      const statusLabel = level.implemented ? 'Ready' : 'Blueprint Stub';
+      const statusLabel = level.completed
+        ? level.bestMovesUsed !== null
+          ? `Best: ${level.bestMovesUsed} / ${level.moveBudget} Moves`
+          : `Cleared · ${level.moveBudget} Moves`
+        : `${level.implemented ? 'Ready' : 'Blueprint Stub'} · ${level.moveBudget} Moves`;
+
+      const badgeHtml = level.completed
+        ? '<span class="level-card__badge" aria-label="Completed">✓ Cleared</span>'
+        : `<span class="level-card__tier">${level.tier}</span>`;
 
       card.innerHTML = `
         <div class="level-card__top">
           <span class="level-card__num">${level.code}</span>
-          <span class="level-card__tier">${level.tier}</span>
+          ${badgeHtml}
         </div>
         <h3 class="level-card__name">${level.title}</h3>
         <p class="level-card__desc">${level.summary}</p>
-        <span class="level-card__status">${statusLabel} · ${level.moveBudget} Moves</span>
+        <span class="level-card__status">${statusLabel}</span>
       `;
 
       card.addEventListener('click', () => {
