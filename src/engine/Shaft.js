@@ -149,6 +149,8 @@ export class Shaft {
       -b.getMaxOmega(),
       b.getMaxOmega()
     );
+    a.syncWarningState?.();
+    b.syncWarningState?.();
   }
 
   /** Advance visual helical flow animation. */

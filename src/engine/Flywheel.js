@@ -119,8 +119,9 @@ export class Flywheel {
   step(dt) {
     this.prevAngle = this.angle;
     const effInertia = this.getEffectiveInertia();
+    const hadTorque = this.pendingTorque !== 0;
 
-    if (this.pendingTorque !== 0) {
+    if (hadTorque) {
       this.angularVelocity += (this.pendingTorque / effInertia) * dt;
       this.pendingTorque = 0;
     }
@@ -130,7 +131,7 @@ export class Flywheel {
     const dampingFactor = Math.exp(-decayRate * dt);
     this.angularVelocity *= dampingFactor;
 
-    if (Math.abs(this.angularVelocity) < PHYSICS.MIN_ANGULAR_VELOCITY) {
+    if (!hadTorque && Math.abs(this.angularVelocity) < PHYSICS.MIN_ANGULAR_VELOCITY) {
       this.angularVelocity = 0;
     }
 
@@ -145,6 +146,11 @@ export class Flywheel {
 
     this._updateWarningState(dt);
     this._sparkPhase += dt * (this.warningLevel === 'redline' ? 14 : 4);
+  }
+
+  /** Recompute warningLevel immediately from current RPM without advancing redlineTimer. */
+  syncWarningState() {
+    this._updateWarningState(0);
   }
 
   _updateWarningState(dt) {
@@ -228,8 +234,11 @@ export class Flywheel {
       ctx.stroke();
     }
 
-    // Speed arc indicator around rim (green -> amber -> crimson)
+    // Speed arc indicator around rim (green -> amber -> crimson, matching spin direction)
     if (speedRatio > 0.015) {
+      const ccw = this.angularVelocity < 0;
+      const startArc = -Math.PI * 0.5;
+      const endArc = startArc + (ccw ? -1 : 1) * PHYSICS.TWO_PI * speedRatio;
       ctx.strokeStyle = isRedline
         ? TERRACE_PALETTE.redline
         : isCaution
@@ -237,7 +246,7 @@ export class Flywheel {
           : TERRACE_PALETTE.mossBright;
       ctx.lineWidth = 4.5;
       ctx.beginPath();
-      ctx.arc(0, 0, radius + 11, -Math.PI * 0.5, -Math.PI * 0.5 + PHYSICS.TWO_PI * speedRatio);
+      ctx.arc(0, 0, radius + 11, startArc, endArc, ccw);
       ctx.stroke();
     }
 
@@ -273,6 +282,27 @@ export class Flywheel {
     ctx.beginPath();
     ctx.arc(radius - 15, 0, 4.5, 0, PHYSICS.TWO_PI);
     ctx.fill();
+
+    // Subtle rotational motion-streak arcs behind spoke tips when spinning briskly
+    if (speedRatio > 0.2) {
+      const trailSpan = Math.min(0.42, speedRatio * 0.45);
+      const dir = this.angularVelocity >= 0 ? 1 : -1;
+      ctx.strokeStyle = `rgba(230, 180, 92, ${(speedRatio * 0.45).toFixed(2)})`;
+      ctx.lineWidth = 2.2;
+      for (let i = 0; i < this.spokeCount; i++) {
+        const theta = (i / this.spokeCount) * PHYSICS.TWO_PI;
+        ctx.beginPath();
+        ctx.arc(
+          0,
+          0,
+          radius - 14,
+          theta - dir * trailSpan,
+          theta,
+          dir < 0
+        );
+        ctx.stroke();
+      }
+    }
     ctx.restore();
 
     // Center hub cap

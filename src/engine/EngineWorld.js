@@ -42,6 +42,8 @@ export class EngineWorld {
     this.equilibriumAchieved = false;
     this._movesExhaustedTimer = 0;
     this._wheelAccumulator = 0;
+    this._lastReportedPrimaryRpm = 0;
+    this._lastReportedAuxRpm = 0;
   }
 
   clear() {
@@ -62,6 +64,8 @@ export class EngineWorld {
     this.equilibriumAchieved = false;
     this._movesExhaustedTimer = 0;
     this._wheelAccumulator = 0;
+    this._lastReportedPrimaryRpm = 0;
+    this._lastReportedAuxRpm = 0;
   }
 
   getMovesRemaining() {
@@ -300,7 +304,23 @@ export class EngineWorld {
     }
 
     this._evaluateSafetyAndTargets(dt);
+    this._emitSpeedChangeIfNeeded();
     this.emitHudUpdate();
+  }
+
+  _emitSpeedChangeIfNeeded() {
+    const primary = this.flywheels.getPrimary();
+    const aux = this.flywheels.getById('fw-aux');
+    const pRpm = Math.round(primary ? primary.getRpm() : 0);
+    const aRpm = Math.round(aux ? aux.getRpm() : 0);
+    if (pRpm !== this._lastReportedPrimaryRpm || aRpm !== this._lastReportedAuxRpm) {
+      this._lastReportedPrimaryRpm = pRpm;
+      this._lastReportedAuxRpm = aRpm;
+      this.eventBus.emit(EVENTS.FLYWHEEL_SPEED_CHANGED, {
+        primaryRpm: primary ? primary.getRpm() : 0,
+        auxRpm: aux ? aux.getRpm() : 0,
+      });
+    }
   }
 
   _tryPrunePad(pad) {
@@ -628,7 +648,9 @@ export class EngineWorld {
     // Display monitored speed (primary or driven wheel) accurately
     const primaryRpm = primary ? primary.getRpm() : 0;
     const auxRpm = aux ? aux.getRpm() : 0;
-    const maxRpm = primary ? primary.maxRpm : PHYSICS.DEFAULT_MAX_RPM;
+    const maxRpm =
+      Math.max(primary ? primary.maxRpm : 0, aux ? aux.maxRpm : 0) ||
+      PHYSICS.DEFAULT_MAX_RPM;
 
     return {
       levelCode: this.activeLevel?.code ?? 'S-01',

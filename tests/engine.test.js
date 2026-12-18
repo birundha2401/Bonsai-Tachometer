@@ -266,6 +266,45 @@ test('Coupled Shaft enforces accurate gear ratio and direction across Flywheels'
   assertClose(fwB.getSignedRpm(), speedBAtRelease, 0.2, 'Disengaged B should stay decoupled');
 });
 
+// 6b. Flywheel Acceleration, Damping, Immediate Warning Sync & Gear Ratios
+test('Flywheels accelerate from low torque, damp to rest, sync warnings on ratio shifts, and emit speed events', () => {
+  const fwLow = new Flywheel({ id: 'low', x: 0, y: 0, inertia: 2.0, damping: 0.4 });
+  for (let i = 0; i < 120; i++) {
+    fwLow.applyTorque(0.4); // 0.4 / 2.0 * (1/60) = 0.0033 < MIN_ANGULAR_VELOCITY per step
+    fwLow.step(1 / 60);
+  }
+  assert(fwLow.getRpm() > 2, 'Low continuous torque should accumulate from rest');
+  for (let i = 0; i < 1800; i++) {
+    fwLow.step(1 / 60);
+  }
+  assert(fwLow.getRpm() === 0, 'Damping with no torque should settle to 0 RPM');
+
+  // Immediate warning sync after gear ratio shift
+  const bus = new EventBus();
+  let speedEvents = 0;
+  bus.on(EVENTS.FLYWHEEL_SPEED_CHANGED, () => {
+    speedEvents += 1;
+  });
+  const world = new EngineWorld(bus);
+  world.loadStageShell(LEVEL_MANIFEST[0]);
+  world.governorControl.setNotchIndex(4);
+  world.canopy.prunePad(world.canopy.getPadById('pad-left'));
+  world.canopy.prunePad(world.canopy.getPadById('pad-crown'));
+  world.canopy.prunePad(world.canopy.getPadById('pad-right'));
+  const shaft = world.shafts.getById('shaft-main');
+  shaft.gearRatio = 0.75;
+  for (let i = 0; i < 300; i++) {
+    world.step(1 / 60, null);
+  }
+  const fwB = world.flywheels.getById('fw-aux');
+  assert(fwB.warningLevel === 'normal', 'At 0.75x fwB should be below caution');
+  shaft.stepGearRatio(3); // 0.75 -> 1.5
+  world.step(1 / 60, null);
+  assert(fwB.getRpm() >= fwB.warningRpm, 'Ratio shift 0.75->1.5 should push fwB above warningRpm');
+  assert(fwB.warningLevel === 'caution', 'Warning level should sync immediately after coupling');
+  assert(speedEvents > 0, 'FLYWHEEL_SPEED_CHANGED should emit as speed changes');
+});
+
 // 7. Canopy Pruning Mechanics
 test('Canopy pruning reduces drag & inertia so coupled flywheel reaches higher RPM', () => {
   function runSteadyRpm(pruneCount) {
