@@ -360,6 +360,37 @@ test('EngineWorld handles move budget, redline warnings, and equilibrium outcome
   assert(world.equilibriumAchieved, 'Holding target RPM band should achieve equilibrium');
 });
 
+// 8b. Move Budget Exhaustion Loss
+test('EngineWorld triggers movesExhausted when 0 moves remain and equilibrium is unreachable', () => {
+  const bus = new EventBus();
+  const world = new EngineWorld(bus);
+  world.loadStageShell(LEVEL_MANIFEST[0]);
+
+  // Exhaust moves with steady state (~72 RPM) below target band (110..160 RPM)
+  while (world.getMovesRemaining() > 0) {
+    world.consumeMove(1);
+  }
+  for (let i = 0; i < 90; i++) {
+    world.step(1 / 60, null);
+    if (world.movesExhausted) break;
+  }
+  assert(world.movesExhausted, 'Unreachable target RPM at 0 moves should set movesExhausted');
+
+  // Exhausting moves on a valid trajectory (governor 100% -> ~144 RPM) should still win
+  world.loadStageShell(LEVEL_MANIFEST[0]);
+  world._tryStepGovernor(1);
+  world._tryStepGovernor(1);
+  while (world.getMovesRemaining() > 0) {
+    world.consumeMove(1);
+  }
+  for (let i = 0; i < 400; i++) {
+    world.step(1 / 60, null);
+    assert(!world.movesExhausted, 'Reachable equilibrium at 0 moves should not trigger loss');
+    if (world.equilibriumAchieved) break;
+  }
+  assert(world.equilibriumAchieved, 'Reachable target RPM at 0 moves should achieve equilibrium');
+});
+
 // 9. InteractiveObject & GovernorControl behaviors
 test('InteractiveObject subclasses and GovernorControl respond accurately', () => {
   const fw = new Flywheel({ id: 'fw', x: 100, y: 100, inertia: 1.0 });

@@ -1,5 +1,5 @@
-import { EVENTS, INPUT_ACTIONS, PHYSICS } from '../config/constants.js';
-import { CollisionSystem } from '../physics/Collision.js';
+import { EVENTS, INPUT_ACTIONS, PHYSICS, TIMING } from '../config/constants.js';
+import { clamp, CollisionSystem } from '../physics/Collision.js';
 import { CanopySystem } from './CanopySystem.js';
 import { FlywheelSystem } from './Flywheel.js';
 import { GovernorControl } from './GovernorControl.js';
@@ -38,7 +38,9 @@ export class EngineWorld {
 
     this.lastWarningLevel = 'normal';
     this.redlineTripped = false;
+    this.movesExhausted = false;
     this.equilibriumAchieved = false;
+    this._movesExhaustedTimer = 0;
   }
 
   clear() {
@@ -52,7 +54,9 @@ export class EngineWorld {
     this.selectedFlywheelId = null;
     this.lastWarningLevel = 'normal';
     this.redlineTripped = false;
+    this.movesExhausted = false;
     this.equilibriumAchieved = false;
+    this._movesExhaustedTimer = 0;
   }
 
   getMovesRemaining() {
@@ -290,7 +294,7 @@ export class EngineWorld {
       });
     }
 
-    this._evaluateSafetyAndTargets();
+    this._evaluateSafetyAndTargets(dt);
     this.emitHudUpdate();
   }
 
@@ -447,7 +451,7 @@ export class EngineWorld {
     }
   }
 
-  _evaluateSafetyAndTargets() {
+  _evaluateSafetyAndTargets(dt = TIMING.FIXED_STEP_SEC) {
     const worst = this.flywheels.getWorstWarningState();
     if (worst.level !== this.lastWarningLevel) {
       this.lastWarningLevel = worst.level;
@@ -470,6 +474,90 @@ export class EngineWorld {
     ) {
       this.equilibriumAchieved = true;
     }
+
+    if (
+      !this.redlineTripped &&
+      !this.equilibriumAchieved &&
+      !this.movesExhausted &&
+      this.getMovesRemaining() === 0 &&
+      worst.level !== 'redline' &&
+      !this._canReachTargetEquilibrium(sensor)
+    ) {
+      this._movesExhaustedTimer += dt;
+      if (this._movesExhaustedTimer >= 0.75) {
+        this.movesExhausted = true;
+      }
+    } else {
+      this._movesExhaustedTimer = 0;
+    }
+  }
+
+  _canReachTargetEquilibrium(sensor) {
+    if (!sensor || !sensor.targetFlywheel) return true;
+    if (sensor.inBand) return true;
+
+    const targetFw = sensor.targetFlywheel;
+    const currentSignedRpm = targetFw.getSignedRpm();
+    const currentRpm = Math.abs(currentSignedRpm);
+    const projectedSignedRpm = this._estimateSteadyStateSignedRpm(targetFw);
+    const projectedRpm = Math.abs(projectedSignedRpm);
+
+    if (currentRpm < sensor.minRpm && projectedRpm < sensor.minRpm) {
+      return false;
+    }
+
+    const sameDirection =
+      projectedRpm < 0.01 || currentSignedRpm * projectedSignedRpm >= 0;
+    if (
+      sameDirection &&
+      currentRpm > sensor.maxRpm &&
+      projectedRpm > sensor.maxRpm &&
+      projectedRpm < targetFw.redlineRpm
+    ) {
+      return false;
+    }
+
+    return true;
+  }
+
+  _estimateSteadyStateSignedRpm(targetFw, dt = TIMING.FIXED_STEP_SEC) {
+    const shaft = this.shafts.getConnectedTo(targetFw.id)[0] || null;
+
+    if (!shaft || !shaft.engaged || !shaft.flywheelA || !shaft.flywheelB) {
+      if (shaft && shaft.flywheelA === targetFw && Math.abs(shaft.governorDrive) >= 0.01) {
+        const torque = shaft.governorDrive * shaft.maxDriveTorque;
+        const effI = targetFw.getEffectiveInertia();
+        const effD = targetFw.getEffectiveDamping();
+        const decay = Math.exp((-effD * dt) / effI);
+        const omega =
+          1 - decay > 1e-8 ? (((torque * dt) / effI) * decay) / (1 - decay) : 0;
+        if (Math.abs(omega) < PHYSICS.MIN_ANGULAR_VELOCITY) return 0;
+        return clamp(omega * PHYSICS.RPM_PER_RAD_S, -targetFw.maxRpm, targetFw.maxRpm);
+      }
+      return 0;
+    }
+
+    const fwA = shaft.flywheelA;
+    const fwB = shaft.flywheelB;
+    const torque =
+      Math.abs(shaft.governorDrive) < 0.01 ? 0 : shaft.governorDrive * shaft.maxDriveTorque;
+    if (torque === 0) return 0;
+
+    const k = shaft.direction * shaft.gearRatio;
+    const iA = fwA.getEffectiveInertia();
+    const iB = fwB.getEffectiveInertia();
+    const eA = Math.exp((-fwA.getEffectiveDamping() * dt) / iA);
+    const eB = Math.exp((-fwB.getEffectiveDamping() * dt) / iB);
+    const denom = iA * (1 - eA) + k * k * iB * (1 - eB);
+
+    const maxOmegaA = fwA.getMaxOmega();
+    const omegaA = clamp(denom > 1e-8 ? (torque * dt * eA) / denom : 0, -maxOmegaA, maxOmegaA);
+    const maxOmegaB = fwB.getMaxOmega();
+    const omegaB = clamp(k * omegaA, -maxOmegaB, maxOmegaB);
+
+    const omegaTarget = targetFw === fwA ? omegaA : omegaB;
+    if (Math.abs(omegaTarget) < PHYSICS.MIN_ANGULAR_VELOCITY) return 0;
+    return omegaTarget * PHYSICS.RPM_PER_RAD_S;
   }
 
   getHudSnapshot() {

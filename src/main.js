@@ -90,6 +90,8 @@ export class BonsaiTachometerApp {
       this.world.step(dt, this.input);
       if (this.world.redlineTripped) {
         this.loseStage('Redline limit exceeded — brass bearings overheated.');
+      } else if (this.world.movesExhausted) {
+        this.loseStage('Move budget exhausted — target RPM equilibrium could not be achieved.');
       } else if (this.world.equilibriumAchieved) {
         this.winStage('Tachometer equilibrium held cleanly within target RPM band.');
       }
