@@ -120,8 +120,9 @@ export class HUDController {
     });
 
     this.el.btnWonNext?.addEventListener('click', () => {
-      this.levelManager.stepLevel(1);
-      this._startActiveLevel();
+      if (this.levelManager.advanceLevel()) {
+        this._startActiveLevel();
+      }
     });
 
     this.el.btnWonRetry?.addEventListener('click', () => this._startActiveLevel());
@@ -283,9 +284,18 @@ export class HUDController {
     }
 
     if (this.gameState.outcome?.state === GAME_STATES.WON && this.el.wonSummary) {
-      this.el.wonSummary.textContent =
+      const baseSummary =
         this.gameState.outcome.reason ||
         `${activeLevel.code} · ${activeLevel.title} calibrated cleanly.`;
+      this.el.wonSummary.textContent = this.levelManager.hasNextLevel()
+        ? baseSummary
+        : `${baseSummary} Final terrace stage mastered!`;
+    }
+
+    if (this.el.btnWonNext) {
+      const hasNext = this.levelManager.hasNextLevel();
+      this.el.btnWonNext.hidden = !hasNext;
+      this.el.btnWonNext.disabled = !hasNext;
     }
 
     if (this.gameState.outcome?.state === GAME_STATES.LOST && this.el.lostSummary) {

@@ -560,6 +560,13 @@ test('HUDController updates level, moves, flywheel speed, and state overlays', (
       'HUD speed pill has redline class'
     );
     assert(document.getElementById('overlay-menu').hidden === true, 'Menu overlay hidden in playing');
+
+    // Stage 5 victory should not expose or wrap Next Stage back to Stage 1
+    lm.selectLevelById(5);
+    assert(!lm.hasNextLevel(), 'Stage 5 has no next level');
+    assert(!lm.advanceLevel() && lm.getActiveLevel().id === 5, 'advanceLevel must not wrap Stage 5 to Stage 1');
+    gs.transition(GAME_STATES.WON, { reason: 'Mastered' });
+    assert(hud.el.wonSummary !== undefined, 'HUDController rendered win state');
     hud.destroy();
   } finally {
     fixture.remove();

@@ -50,6 +50,26 @@ export class LevelManager {
     return true;
   }
 
+  hasNextLevel() {
+    return this.activeIndex < this.levels.length - 1;
+  }
+
+  /**
+   * Advance strictly to the next stage without wrapping past the final stage.
+   * @returns {boolean}
+   */
+  advanceLevel() {
+    if (!this.hasNextLevel()) return false;
+    const nextIdx = this.activeIndex + 1;
+    if (!this.levels[nextIdx].unlocked) return false;
+    this.activeIndex = nextIdx;
+    this.eventBus.emit(EVENTS.LEVEL_CHANGED, {
+      level: this.getActiveLevel(),
+      index: this.activeIndex,
+    });
+    return true;
+  }
+
   /**
    * Step relative to the active level (used for preview/cycling).
    * @param {number} delta
