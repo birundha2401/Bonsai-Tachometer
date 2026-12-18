@@ -75,35 +75,91 @@ export class Renderer {
       if (snapshot?.warningLevel === 'redline') {
         this._renderRedlineScreenAlert(ctx, elapsedSec, snapshot.redlineProgress);
       }
+      if (gameState.is(GAME_STATES.WON)) {
+        this._renderVictoryAura(ctx, elapsedSec, gameState.elapsedInState);
+      }
     }
   }
 
-  _renderRedlineScreenAlert(ctx, elapsedSec, redlineProgress) {
-    const pulse = 0.14 + 0.14 * Math.sin(elapsedSec * 10);
+  _renderVictoryAura(ctx, elapsedSec, stateTime) {
+    const fade = Math.min(1, stateTime / 0.65);
+    const w = this.canvasManager.logicalWidth;
+    const h = this.canvasManager.logicalHeight;
+
     ctx.save();
-    ctx.strokeStyle = `rgba(214, 69, 58, ${0.55 + pulse})`;
-    ctx.lineWidth = 10;
-    ctx.strokeRect(5, 5, this.canvasManager.logicalWidth - 10, this.canvasManager.logicalHeight - 10);
+    // Warm sunlit equilibrium bloom behind bonsai centerpiece
+    const bloom = ctx.createRadialGradient(640, 310, 30, 640, 310, 420);
+    bloom.addColorStop(0, `rgba(255, 244, 206, ${(0.28 * fade).toFixed(3)})`);
+    bloom.addColorStop(0.55, `rgba(230, 180, 92, ${(0.12 * fade).toFixed(3)})`);
+    bloom.addColorStop(1, 'rgba(230, 180, 92, 0)');
+    ctx.fillStyle = bloom;
+    ctx.fillRect(0, 0, w, h);
+
+    // Floating sakura celebration petals
+    for (let i = 0; i < 14; i++) {
+      const t = elapsedSec * (0.45 + (i % 4) * 0.12) + i * 0.7;
+      const px = ((i * 97 + t * 44) % (w + 40)) - 20;
+      const py = ((i * 67 + t * 38) % (h - 80)) + 20;
+      const rot = t * 1.6 + i;
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(rot);
+      ctx.globalAlpha = fade * (0.55 + 0.3 * Math.sin(elapsedSec * 2 + i));
+      ctx.fillStyle = i % 3 === 0 ? '#f6d4d8' : '#fae8ea';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 6.5, 3.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  _renderRedlineScreenAlert(ctx, elapsedSec, redlineProgress) {
+    const w = this.canvasManager.logicalWidth;
+    const h = this.canvasManager.logicalHeight;
+    const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * 10);
+    const intensity = 0.18 + Math.min(1, redlineProgress) * 0.25 + pulse * 0.12;
+
+    ctx.save();
+    // Soft radial crimson overheat vignette around frame perimeter
+    const vignette = ctx.createRadialGradient(w * 0.5, h * 0.5, h * 0.36, w * 0.5, h * 0.5, w * 0.62);
+    vignette.addColorStop(0, 'rgba(214, 69, 58, 0)');
+    vignette.addColorStop(1, `rgba(214, 69, 58, ${intensity.toFixed(3)})`);
+    ctx.fillStyle = vignette;
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.strokeStyle = `rgba(214, 69, 58, ${(0.55 + pulse * 0.35).toFixed(2)})`;
+    ctx.lineWidth = 8 + pulse * 3;
+    ctx.strokeRect(4, 4, w - 8, h - 8);
 
     // Compact overheat warning meter at top-right
-    const boxW = 220;
-    const boxH = 44;
-    const bx = this.canvasManager.logicalWidth - boxW - 44;
+    const boxW = 228;
+    const boxH = 46;
+    const bx = w - boxW - 44;
     const by = 22;
 
-    ctx.fillStyle = 'rgba(154, 41, 32, 0.92)';
+    ctx.fillStyle = 'rgba(142, 34, 26, 0.94)';
     this._roundRect(ctx, bx, by, boxW, boxH, 8);
+    ctx.fill();
+    ctx.strokeStyle = `rgba(255, 209, 102, ${(0.35 + pulse * 0.45).toFixed(2)})`;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Pulsing warning beacon dot
+    ctx.fillStyle = pulse > 0.5 ? '#ffd166' : '#ff7b72';
+    ctx.beginPath();
+    ctx.arc(bx + 16, by + 15, 4, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.fillStyle = '#fff3ef';
-    ctx.font = '700 11px Consolas, monospace';
+    ctx.font = '700 10.5px Consolas, monospace';
     ctx.textAlign = 'center';
-    ctx.fillText('! REDLINE OVERHEAT WARNING !', bx + boxW / 2, by + 18);
+    ctx.fillText('REDLINE OVERHEAT WARNING', bx + boxW / 2 + 6, by + 18);
 
     ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
-    ctx.fillRect(bx + 14, by + 26, boxW - 28, 8);
+    ctx.fillRect(bx + 14, by + 27, boxW - 28, 8);
     ctx.fillStyle = '#ffd166';
-    ctx.fillRect(bx + 14, by + 26, (boxW - 28) * Math.min(1, redlineProgress), 8);
+    ctx.fillRect(bx + 14, by + 27, (boxW - 28) * Math.min(1, redlineProgress), 8);
     ctx.restore();
   }
 

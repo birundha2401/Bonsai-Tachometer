@@ -258,6 +258,12 @@ body {
   box-shadow: 0 20px 48px rgba(12, 16, 13, 0.38);
   color: var(--ink-primary);
   text-align: center;
+  transform: translateY(8px) scale(0.98);
+  transition: transform 220ms ease;
+}
+
+.stage-overlay.is-active .washi-card {
+  transform: translateY(0) scale(1);
 }
 
 .washi-card--wide {

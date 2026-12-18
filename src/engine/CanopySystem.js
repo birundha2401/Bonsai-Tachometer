@@ -80,7 +80,7 @@ export class CanopyPad {
   }
 
   update(dt, windIntensity = 0.35) {
-    this.swayPhase += dt * (1.5 + windIntensity * 1.6);
+    this.swayPhase += dt * (1.2 + windIntensity * 1.4);
     if (this.snipFlash > 0) {
       this.snipFlash = Math.max(0, this.snipFlash - dt * 2.8);
     }
@@ -89,10 +89,12 @@ export class CanopyPad {
   render(ctx) {
     const rx = this.getVisualRadius();
     const ry = rx * 0.44;
-    const sway = Math.sin(this.swayPhase) * 2.5;
-    const recoilY = this.snipFlash > 0 ? Math.sin(this.snipFlash * Math.PI) * 3.5 : 0;
+    const sway = Math.sin(this.swayPhase) * 2.8;
+    const breathY = Math.cos(this.swayPhase * 1.6) * 0.8;
+    const recoilY = this.snipFlash > 0 ? Math.sin(this.snipFlash * Math.PI) * 4.0 : 0;
+    const popScale = this.snipFlash > 0 ? 1 + Math.sin(this.snipFlash * Math.PI) * 0.08 : 1;
     const cx = this.x + sway;
-    const cy = this.y + recoilY;
+    const cy = this.y + breathY + recoilY;
 
     ctx.save();
     // Connection tether line to linked flywheel when hovered
@@ -122,6 +124,10 @@ export class CanopyPad {
     }
 
     // Bare branch core when fully pruned, or layered bonsai foliage pads
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(popScale, 2 - popScale);
+    ctx.translate(-cx, -cy);
     if (this.stage === 0) {
       ctx.strokeStyle = TERRACE_PALETTE.trunkBark;
       ctx.lineWidth = 4;
@@ -145,6 +151,7 @@ export class CanopyPad {
       ctx.ellipse(cx - rx * 0.12, cy - ry * 0.22, rx * 0.65, ry * 0.54, 0, 0, PHYSICS.TWO_PI);
       ctx.fill();
     }
+    ctx.restore();
 
     // Compact pruning stage pips + label pill
     const pillY = cy + ry + 16;
@@ -182,6 +189,7 @@ export class CanopySystem {
     this.fallingLeaves = [];
     this._prunedInStroke = new Set();
     this._pruneTrail = [];
+    this._snipBursts = [];
   }
 
   clear() {
@@ -190,6 +198,7 @@ export class CanopySystem {
     this.fallingLeaves = [];
     this._prunedInStroke.clear();
     this._pruneTrail = [];
+    this._snipBursts = [];
   }
 
   /** @param {CanopyPad | Object} padOrConfig */
@@ -225,6 +234,13 @@ export class CanopySystem {
   prunePad(pad) {
     if (!pad || !pad.prune()) return false;
     this._spawnLeaves(pad.x, pad.y, 12);
+    this._snipBursts.push({
+      x: pad.x,
+      y: pad.y,
+      radius: pad.getVisualRadius(),
+      life: 0.32,
+      maxLife: 0.32,
+    });
     this.syncFlywheelLoads();
     return true;
   }
@@ -332,6 +348,13 @@ export class CanopySystem {
       }
     }
 
+    for (let i = this._snipBursts.length - 1; i >= 0; i--) {
+      this._snipBursts[i].life -= dt;
+      if (this._snipBursts[i].life <= 0) {
+        this._snipBursts.splice(i, 1);
+      }
+    }
+
     for (let i = this.fallingLeaves.length - 1; i >= 0; i--) {
       const leaf = this.fallingLeaves[i];
       leaf.flutterPhase += dt * 6.5;
@@ -369,7 +392,32 @@ export class CanopySystem {
       ctx.restore();
     }
 
-    // Render falling pruned bonsai leaves
+    // Expanding brass snip ring + shear flash bursts
+    for (const burst of this._snipBursts) {
+      const progress = 1 - clamp(burst.life / burst.maxLife, 0, 1);
+      const alpha = (1 - progress) * 0.85;
+      const ringR = burst.radius * (0.65 + progress * 0.75);
+      ctx.save();
+      ctx.strokeStyle = `rgba(230, 180, 92, ${alpha.toFixed(2)})`;
+      ctx.lineWidth = 2.6 * (1 - progress) + 0.8;
+      ctx.beginPath();
+      ctx.ellipse(burst.x, burst.y, ringR, ringR * 0.48, 0, 0, PHYSICS.TWO_PI);
+      ctx.stroke();
+
+      // Subtle shear cross-flash
+      const slash = 14 + progress * 10;
+      ctx.strokeStyle = `rgba(247, 242, 230, ${(alpha * 0.9).toFixed(2)})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(burst.x - slash, burst.y - slash * 0.45);
+      ctx.lineTo(burst.x + slash, burst.y + slash * 0.45);
+      ctx.moveTo(burst.x - slash * 0.8, burst.y + slash * 0.45);
+      ctx.lineTo(burst.x + slash * 0.8, burst.y - slash * 0.45);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Render falling pruned bonsai leaves with tapered silhouette
     ctx.save();
     for (const leaf of this.fallingLeaves) {
       const alpha = clamp(leaf.life / leaf.maxLife, 0, 1);
@@ -380,7 +428,9 @@ export class CanopySystem {
       ctx.globalAlpha = alpha;
       ctx.fillStyle = leaf.color || TERRACE_PALETTE.mossBright;
       ctx.beginPath();
-      ctx.ellipse(0, 0, r, r * 0.5, 0, 0, PHYSICS.TWO_PI);
+      ctx.moveTo(-r, 0);
+      ctx.quadraticCurveTo(0, -r * 0.7, r, 0);
+      ctx.quadraticCurveTo(0, r * 0.7, -r, 0);
       ctx.fill();
       ctx.restore();
     }

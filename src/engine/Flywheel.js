@@ -208,7 +208,7 @@ export class Flywheel {
     ctx.arc(3, 6, radius + 3, 0, PHYSICS.TWO_PI);
     ctx.fill();
 
-    // Redline or Caution outer warning halo
+    // Redline or Caution outer warning halo + thermal sparks
     if (isRedline || isCaution) {
       const pulse = 0.55 + Math.sin(this._sparkPhase) * 0.35;
       ctx.strokeStyle = isRedline
@@ -218,6 +218,17 @@ export class Flywheel {
       ctx.beginPath();
       ctx.arc(0, 0, radius + 16, 0, PHYSICS.TWO_PI);
       ctx.stroke();
+
+      if (isRedline) {
+        for (let s = 0; s < 5; s++) {
+          const sa = this._sparkPhase * 0.7 + (s * PHYSICS.TWO_PI) / 5;
+          const sr = radius + 14 + Math.sin(this._sparkPhase * 1.9 + s * 1.7) * 5;
+          ctx.fillStyle = s % 2 === 0 ? 'rgba(255, 209, 102, 0.9)' : 'rgba(235, 94, 72, 0.9)';
+          ctx.beginPath();
+          ctx.arc(Math.cos(sa) * sr, Math.sin(sa) * sr, 2.4, 0, PHYSICS.TWO_PI);
+          ctx.fill();
+        }
+      }
     }
 
     // Hover / selection / collision ring
@@ -262,9 +273,19 @@ export class Flywheel {
     ctx.arc(0, 0, radius - 9, 0, PHYSICS.TWO_PI);
     ctx.fill();
 
-    // Rotating cedar spokes + brass notch markers
+    // Rotating cedar spokes + brass rim ticks + marker dot
     ctx.save();
     ctx.rotate(drawAngle);
+
+    ctx.strokeStyle = 'rgba(245, 238, 220, 0.45)';
+    ctx.lineWidth = 1.6;
+    for (let t = 0; t < 8; t++) {
+      const ta = (t / 8) * PHYSICS.TWO_PI;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(ta) * (radius - 7), Math.sin(ta) * (radius - 7));
+      ctx.lineTo(Math.cos(ta) * (radius - 2), Math.sin(ta) * (radius - 2));
+      ctx.stroke();
+    }
 
     ctx.strokeStyle = TERRACE_PALETTE.hinokiLight;
     ctx.lineWidth = Math.max(4, radius * 0.12);

@@ -318,7 +318,9 @@ export class TerraceRenderer {
   _drawBonsaiTree(ctx, elapsedSec, wind, showStaticFoliage = true) {
     const cx = 640;
     const rootY = 486;
-    const sway = Math.sin(elapsedSec * (1.2 + wind * 1.4)) * (2.5 + wind * 5);
+    const swayPhase = elapsedSec * (1.2 + wind * 1.4);
+    const sway = Math.sin(swayPhase) * (2.5 + wind * 5);
+    const secondarySway = Math.sin(swayPhase + 0.9) * (1.4 + wind * 3.2);
 
     ctx.save();
     // Sculpted S-curve trunk
@@ -344,9 +346,9 @@ export class TerraceRenderer {
     ctx.lineWidth = 12;
     ctx.beginPath();
     ctx.moveTo(cx - 14, rootY - 96);
-    ctx.quadraticCurveTo(cx - 72, rootY - 118, cx - 105 + sway * 0.5, rootY - 134);
+    ctx.quadraticCurveTo(cx - 72, rootY - 118, cx - 105 + sway * 0.5 + secondarySway * 0.25, rootY - 134);
     ctx.moveTo(cx + 16, rootY - 134);
-    ctx.quadraticCurveTo(cx + 78, rootY - 148, cx + 114 + sway * 0.5, rootY - 162);
+    ctx.quadraticCurveTo(cx + 78, rootY - 148, cx + 114 + sway * 0.5 - secondarySway * 0.25, rootY - 162);
     ctx.stroke();
 
     if (showStaticFoliage) {
