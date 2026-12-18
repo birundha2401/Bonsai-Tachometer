@@ -29,6 +29,11 @@ export class TerraceRenderer {
     this._lastNeedleTime = null;
   }
 
+  reset() {
+    this._needleRatio = 0;
+    this._lastNeedleTime = null;
+  }
+
   _createMotes(count) {
     const items = [];
     for (let i = 0; i < count; i++) {

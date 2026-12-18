@@ -15,6 +15,10 @@ export class Renderer {
     this.terrace = new TerraceRenderer();
   }
 
+  reset() {
+    this.terrace.reset();
+  }
+
   /**
    * Advance purely visual/ambient rendering state.
    * @param {number} dt

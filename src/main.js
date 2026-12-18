@@ -53,6 +53,10 @@ export class BonsaiTachometerApp {
 
     this._visualElapsedSec = 0;
     this._onVisibilityChange = this._handleVisibilityChange.bind(this);
+    this.eventBus.on(EVENTS.LEVEL_RESET, () => {
+      this.renderer.reset();
+      this.gameState.elapsedInState = 0;
+    });
   }
 
   boot() {
