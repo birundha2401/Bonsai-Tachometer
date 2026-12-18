@@ -1,3 +1,4 @@
+import { SoundSystem } from './audio/SoundSystem.js';
 import { EVENTS, GAME_STATES, INPUT_ACTIONS } from './config/constants.js';
 import { EventBus } from './core/EventBus.js';
 import { GameLoop } from './core/GameLoop.js';
@@ -27,6 +28,7 @@ export class BonsaiTachometerApp {
     });
     this.levelManager = new LevelManager(this.eventBus);
     this.world = new EngineWorld(this.eventBus);
+    this.sound = new SoundSystem({ eventBus: this.eventBus });
     this.gameState.registerState(GAME_STATES.MENU, {
       onEnter: () => this.world.clear(),
     });
@@ -43,6 +45,7 @@ export class BonsaiTachometerApp {
       gameState: this.gameState,
       levelManager: this.levelManager,
       world: this.world,
+      sound: this.sound,
     });
 
     this.loop = new GameLoop({
@@ -122,6 +125,11 @@ export class BonsaiTachometerApp {
   }
 
   _processGlobalInput() {
+    if (this.input.wasPressed(INPUT_ACTIONS.TOGGLE_MUTE)) {
+      this.sound.toggleMute();
+      this.hud.syncMuteButton();
+    }
+
     if (this.input.wasPressed(INPUT_ACTIONS.LEVEL_MENU)) {
       if (this.gameState.is(GAME_STATES.LEVEL_SELECT)) {
         const returnable = [
@@ -183,6 +191,7 @@ export class BonsaiTachometerApp {
     document.removeEventListener('visibilitychange', this._onVisibilityChange);
     this.loop.stop();
     this.hud.destroy();
+    this.sound.destroy();
     this.input.destroy();
     this.canvasManager.destroy();
     this.eventBus.clear();

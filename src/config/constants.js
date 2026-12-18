@@ -86,6 +86,7 @@ export const INPUT_ACTIONS = Object.freeze({
   PRUNE_PAD_2: ['Digit2'],
   PRUNE_PAD_3: ['Digit3'],
   CYCLE_FLYWHEEL: ['Tab'],
+  TOGGLE_MUTE: ['KeyM'],
 });
 
 export const EVENTS = Object.freeze({
@@ -100,6 +101,7 @@ export const EVENTS = Object.freeze({
   OBJECT_INTERACTED: 'object:interacted',
   CANOPY_PRUNED: 'canopy:pruned',
   GOVERNOR_CHANGED: 'governor:changed',
+  GEAR_RATIO_CHANGED: 'shaft:ratio_changed',
   REDLINE_WARNING: 'redline:warning',
   REDLINE_TRIPPED: 'redline:tripped',
 });

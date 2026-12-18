@@ -357,6 +357,7 @@ export class EngineWorld {
     if (!mainShaft || !this.hasMovesRemaining(1)) return false;
     if (!mainShaft.stepGearRatio(delta)) return false;
     this.consumeMove(1);
+    this.eventBus.emit(EVENTS.GEAR_RATIO_CHANGED, { gearRatio: mainShaft.gearRatio });
     return true;
   }
 
@@ -396,8 +397,9 @@ export class EngineWorld {
         }
         this.eventBus.emit(EVENTS.GOVERNOR_CHANGED, { notchIndex, drive });
       },
-      onRatioShift: () => {
+      onRatioShift: (gearRatio) => {
         this.consumeMove(1);
+        this.eventBus.emit(EVENTS.GEAR_RATIO_CHANGED, { gearRatio });
       },
       onClutchToggle: () => {
         this.consumeMove(1);

@@ -1,3 +1,4 @@
+import { SoundSystem } from '../src/audio/SoundSystem.js';
 import {
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
@@ -571,6 +572,28 @@ test('HUDController updates level, moves, flywheel speed, and state overlays', (
   } finally {
     fixture.remove();
   }
+});
+
+// 11. SoundSystem mute toggle & safe EventBus integration
+test('SoundSystem toggles mute state and handles gameplay events safely', () => {
+  const bus = new EventBus();
+  const sound = new SoundSystem({ eventBus: bus });
+  const initialMuted = sound.isMuted();
+  assert(sound.toggleMute() === !initialMuted, 'toggleMute flips mute state');
+  assert(sound.setMuted(false) === false, 'setMuted(false) unmutes');
+  assert(sound.setMuted(true) === true, 'setMuted(true) mutes');
+
+  // Emitting all audio-mapped events should not throw even without AudioContext
+  bus.emit(EVENTS.CANOPY_PRUNED, { remainingStage: 2 });
+  bus.emit(EVENTS.GOVERNOR_CHANGED, { notchIndex: 3 });
+  bus.emit(EVENTS.GEAR_RATIO_CHANGED, { gearRatio: 1.5 });
+  bus.emit(EVENTS.OBJECT_INTERACTED, { object: { type: 'clutch_switch', active: false } });
+  bus.emit(EVENTS.FLYWHEEL_SPEED_CHANGED, { primaryRpm: 120, auxRpm: 150 });
+  bus.emit(EVENTS.REDLINE_WARNING, { level: 'redline' });
+  bus.emit(EVENTS.STATE_CHANGED, { current: GAME_STATES.WON });
+  bus.emit(EVENTS.STATE_CHANGED, { current: GAME_STATES.LOST });
+
+  sound.destroy();
 });
 
 export async function runAllTests() {

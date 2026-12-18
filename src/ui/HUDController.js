@@ -11,13 +11,15 @@ export class HUDController {
    *   gameState: import('../core/GameState.js').GameState,
    *   levelManager: import('../core/LevelManager.js').LevelManager,
    *   world?: import('../engine/EngineWorld.js').EngineWorld,
+   *   sound?: import('../audio/SoundSystem.js').SoundSystem,
    * }} deps
    */
-  constructor({ eventBus, gameState, levelManager, world = null }) {
+  constructor({ eventBus, gameState, levelManager, world = null, sound = null }) {
     this.eventBus = eventBus;
     this.gameState = gameState;
     this.levelManager = levelManager;
     this.world = world;
+    this.sound = sound;
 
     this.el = {
       hudLevelLabel: document.getElementById('hud-level-label'),
@@ -26,6 +28,7 @@ export class HUDController {
       hudSpeedLabel: document.getElementById('hud-speed-label'),
       hudSpeedFill: document.getElementById('hud-speed-fill'),
       hudStateLabel: document.getElementById('hud-state-label'),
+      btnMute: document.getElementById('btn-mute'),
       btnLevels: document.getElementById('btn-levels'),
       btnPause: document.getElementById('btn-pause'),
       btnStart: document.getElementById('btn-start'),
@@ -81,6 +84,12 @@ export class HUDController {
   }
 
   _bindDomEvents() {
+    this.el.btnMute?.addEventListener('click', () => {
+      if (!this.sound) return;
+      this.sound.toggleMute();
+      this.syncMuteButton();
+    });
+
     this.el.btnStart?.addEventListener('click', () => this._startActiveLevel());
 
     this.el.btnOpenLevels?.addEventListener('click', () => {
@@ -258,9 +267,17 @@ export class HUDController {
     this.el.footerCoords.textContent = `Canvas: 1280×720 · Pointer (${px}, ${py})`;
   }
 
+  syncMuteButton() {
+    if (!this.el.btnMute || !this.sound) return;
+    const muted = this.sound.isMuted();
+    this.el.btnMute.textContent = muted ? 'Muted' : 'Sound: On';
+    this.el.btnMute.setAttribute('aria-pressed', muted ? 'true' : 'false');
+  }
+
   sync() {
     const state = this.gameState.current;
     const activeLevel = this.levelManager.getActiveLevel();
+    this.syncMuteButton();
 
     if (this.el.hudStateLabel) {
       this.el.hudStateLabel.textContent = STATE_LABELS[state] ?? state;
