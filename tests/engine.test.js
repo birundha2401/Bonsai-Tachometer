@@ -340,6 +340,20 @@ test('Canopy pruning reduces drag & inertia so coupled flywheel reaches higher R
     prunedRpm > unprunedRpm * 2.0,
     `Expected pruned RPM (${prunedRpm.toFixed(1)}) > 2x unpruned (${unprunedRpm.toFixed(1)})`
   );
+
+  // Dragging across multiple pads prunes each pad once per stroke and spawns leaves
+  const fw2 = new Flywheel({ id: 'fw2', x: 500, y: 200 });
+  const cs = new CanopySystem();
+  const pA = cs.addPad({ id: 'a', label: 'A', x: 100, y: 100, linkedFlywheel: fw2 });
+  const pB = cs.addPad({ id: 'b', label: 'B', x: 300, y: 100, linkedFlywheel: fw2 });
+  const initialDrag = fw2.externalDrag;
+  cs.handlePointer({ x: 100, y: 100, inside: true, isDown: true, justPressed: true, isDragging: false });
+  cs.handlePointer({ x: 110, y: 100, inside: true, isDown: true, justPressed: false, isDragging: true });
+  cs.handlePointer({ x: 300, y: 100, inside: true, isDown: true, justPressed: false, isDragging: true });
+  cs.handlePointer({ x: 300, y: 100, inside: false, isDown: false, justPressed: false, isDragging: false });
+  assert(pA.stage === 2 && pB.stage === 2, 'Drag stroke should prune each crossed pad once');
+  assert(cs.fallingLeaves.length === 24, 'Each pruned pad should spawn 12 falling leaves');
+  assert(fw2.externalDrag < initialDrag, 'Pruning should reduce linked flywheel externalDrag');
 });
 
 // 8. Redline Warnings, Overheat Loss, Move Budget & Equilibrium Win

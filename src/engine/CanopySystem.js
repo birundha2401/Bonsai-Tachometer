@@ -90,8 +90,9 @@ export class CanopyPad {
     const rx = this.getVisualRadius();
     const ry = rx * 0.44;
     const sway = Math.sin(this.swayPhase) * 2.5;
+    const recoilY = this.snipFlash > 0 ? Math.sin(this.snipFlash * Math.PI) * 3.5 : 0;
     const cx = this.x + sway;
-    const cy = this.y;
+    const cy = this.y + recoilY;
 
     ctx.save();
     // Connection tether line to linked flywheel when hovered
@@ -179,12 +180,16 @@ export class CanopySystem {
     this.pads = [];
     this.hoveredPad = null;
     this.fallingLeaves = [];
+    this._prunedInStroke = new Set();
+    this._pruneTrail = [];
   }
 
   clear() {
     this.pads = [];
     this.hoveredPad = null;
     this.fallingLeaves = [];
+    this._prunedInStroke.clear();
+    this._pruneTrail = [];
   }
 
   /** @param {CanopyPad | Object} padOrConfig */
@@ -246,18 +251,28 @@ export class CanopySystem {
   }
 
   _spawnLeaves(x, y, count) {
+    const leafColors = [
+      TERRACE_PALETTE.mossBright,
+      TERRACE_PALETTE.mossMid,
+      TERRACE_PALETTE.mossDeep,
+      '#84b36a',
+    ];
     for (let i = 0; i < count; i++) {
-      const angle = (i / count) * PHYSICS.TWO_PI + (i % 3) * 0.4;
-      const speed = 35 + (i % 4) * 20;
+      const angle = (i / count) * PHYSICS.TWO_PI + (i % 3) * 0.42;
+      const speed = 38 + (i % 4) * 22;
+      const maxLife = 1.25 + (i % 4) * 0.22;
       this.fallingLeaves.push({
         x: x + Math.cos(angle) * 14,
         y: y + Math.sin(angle) * 8,
-        vx: Math.cos(angle) * speed + 18,
-        vy: Math.sin(angle) * speed * 0.5 - 24,
+        vx: Math.cos(angle) * speed + 14,
+        vy: Math.sin(angle) * speed * 0.45 - 28,
         rot: angle,
-        vRot: (i % 2 === 0 ? 1 : -1) * 4.2,
-        life: 1.2 + (i % 3) * 0.25,
-        maxLife: 1.45,
+        vRot: (i % 2 === 0 ? 1 : -1) * (3.2 + (i % 3) * 1.1),
+        flutterPhase: i * 0.85,
+        size: 4.5 + (i % 3) * 1.4,
+        color: leafColors[i % leafColors.length],
+        life: maxLife,
+        maxLife,
       });
     }
   }
@@ -267,6 +282,7 @@ export class CanopySystem {
       this.hoveredPad.hovered = false;
       this.hoveredPad = null;
     }
+    this._prunedInStroke.clear();
   }
 
   handlePointer(pointer, { onPrune } = {}) {
@@ -277,7 +293,25 @@ export class CanopySystem {
       if (this.hoveredPad) this.hoveredPad.hovered = true;
     }
 
-    if (pointer.justPressed && hit && hit.canPrune()) {
+    if (!pointer.isDown) {
+      this._prunedInStroke.clear();
+    }
+
+    if (pointer.isDown && pointer.isDragging && pointer.inside) {
+      this._pruneTrail.push({ x: pointer.x, y: pointer.y, life: 0.24, maxLife: 0.24 });
+      if (this._pruneTrail.length > 18) {
+        this._pruneTrail.shift();
+      }
+    }
+
+    const shouldPrune =
+      hit &&
+      hit.canPrune() &&
+      (pointer.justPressed ||
+        (pointer.isDown && pointer.isDragging && !this._prunedInStroke.has(hit.id)));
+
+    if (shouldPrune) {
+      this._prunedInStroke.add(hit.id);
       if (onPrune) {
         onPrune(hit);
       } else {
@@ -291,11 +325,20 @@ export class CanopySystem {
       pad.update(dt, windIntensity);
     }
 
+    for (let i = this._pruneTrail.length - 1; i >= 0; i--) {
+      this._pruneTrail[i].life -= dt;
+      if (this._pruneTrail[i].life <= 0) {
+        this._pruneTrail.splice(i, 1);
+      }
+    }
+
     for (let i = this.fallingLeaves.length - 1; i >= 0; i--) {
       const leaf = this.fallingLeaves[i];
-      leaf.x += (leaf.vx + windIntensity * 38) * dt;
+      leaf.flutterPhase += dt * 6.5;
+      leaf.vx *= Math.exp(-1.6 * dt);
+      leaf.vy = Math.min(82, leaf.vy + 74 * dt);
+      leaf.x += (leaf.vx + windIntensity * 38 + Math.sin(leaf.flutterPhase) * 22) * dt;
       leaf.y += leaf.vy * dt;
-      leaf.vy += 68 * dt;
       leaf.rot += leaf.vRot * dt;
       leaf.life -= dt;
       if (leaf.life <= 0) {
@@ -309,17 +352,35 @@ export class CanopySystem {
       pad.render(ctx);
     }
 
+    if (this._pruneTrail.length > 1) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      for (let i = 1; i < this._pruneTrail.length; i++) {
+        const prev = this._pruneTrail[i - 1];
+        const curr = this._pruneTrail[i];
+        const alpha = clamp(curr.life / curr.maxLife, 0, 1) * 0.55;
+        ctx.strokeStyle = `rgba(230, 180, 92, ${alpha.toFixed(2)})`;
+        ctx.lineWidth = 2.5 * alpha + 1;
+        ctx.beginPath();
+        ctx.moveTo(prev.x, prev.y);
+        ctx.lineTo(curr.x, curr.y);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     // Render falling pruned bonsai leaves
     ctx.save();
     for (const leaf of this.fallingLeaves) {
       const alpha = clamp(leaf.life / leaf.maxLife, 0, 1);
+      const r = leaf.size || 6;
       ctx.save();
       ctx.translate(leaf.x, leaf.y);
       ctx.rotate(leaf.rot);
       ctx.globalAlpha = alpha;
-      ctx.fillStyle = TERRACE_PALETTE.mossBright;
+      ctx.fillStyle = leaf.color || TERRACE_PALETTE.mossBright;
       ctx.beginPath();
-      ctx.ellipse(0, 0, 6, 3, 0, 0, PHYSICS.TWO_PI);
+      ctx.ellipse(0, 0, r, r * 0.5, 0, 0, PHYSICS.TWO_PI);
       ctx.fill();
       ctx.restore();
     }
