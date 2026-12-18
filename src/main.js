@@ -166,11 +166,17 @@ export class BonsaiTachometerApp {
 }
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-  window.addEventListener('DOMContentLoaded', () => {
+  const initApp = () => {
     const canvas = document.getElementById('game-canvas');
-    if (!canvas) return;
+    if (!canvas || window.__BONSAI_APP__) return;
     const app = new BonsaiTachometerApp();
     app.boot();
     window.__BONSAI_APP__ = app;
-  });
+  };
+
+  if (document.readyState === 'loading') {
+    window.addEventListener('DOMContentLoaded', initApp);
+  } else {
+    initApp();
+  }
 }

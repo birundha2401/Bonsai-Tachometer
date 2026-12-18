@@ -261,7 +261,7 @@ export class HUDController {
       this.el.hudStateLabel.textContent = STATE_LABELS[state] ?? state;
     }
 
-    if (this.world && state !== GAME_STATES.MENU) {
+    if (this.world?.activeLevel && state !== GAME_STATES.MENU) {
       this.syncHudMetrics(this.world.getHudSnapshot());
     } else if (this.el.hudLevelLabel && this.el.hudMovesLabel) {
       this.el.hudLevelLabel.textContent = `Level: ${activeLevel.code} · ${activeLevel.title}`;
@@ -306,8 +306,17 @@ export class HUDController {
   _setOverlayVisibility(element, isVisible) {
     if (!element) return;
     if (isVisible) {
+      const wasHidden = element.hidden;
       element.hidden = false;
-      requestAnimationFrame(() => element.classList.add('is-active'));
+      if (wasHidden) {
+        requestAnimationFrame(() => {
+          if (!element.hidden) {
+            element.classList.add('is-active');
+          }
+        });
+      } else {
+        element.classList.add('is-active');
+      }
     } else {
       element.classList.remove('is-active');
       element.hidden = true;
