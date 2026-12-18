@@ -51,6 +51,7 @@ export class BonsaiTachometerApp {
       onMetrics: (metrics) => this.eventBus.emit(EVENTS.METRICS_UPDATED, metrics),
     });
 
+    this._visualElapsedSec = 0;
     this._onVisibilityChange = this._handleVisibilityChange.bind(this);
   }
 
@@ -97,6 +98,7 @@ export class BonsaiTachometerApp {
 
     const activeLevel = this.levelManager.getActiveLevel();
     if (!this.gameState.is(GAME_STATES.PAUSED)) {
+      this._visualElapsedSec += dt;
       this.renderer.update(dt, activeLevel);
     }
 
@@ -163,10 +165,10 @@ export class BonsaiTachometerApp {
     }
   }
 
-  _render(alpha, elapsedSec) {
+  _render(alpha, _elapsedSec) {
     this.renderer.render({
-      alpha,
-      elapsedSec,
+      alpha: this.gameState.isPlayable() ? alpha : 1,
+      elapsedSec: this._visualElapsedSec,
       gameState: this.gameState,
       activeLevel: this.levelManager.getActiveLevel(),
       world: this.world,
