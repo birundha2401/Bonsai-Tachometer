@@ -330,7 +330,8 @@ export class TachometerSensor extends InteractiveObject {
     super.update(dt, context);
     if (!this.targetFlywheel) return;
     const rpm = this.targetFlywheel.getRpm();
-    this.inBand = rpm >= this.minRpm && rpm <= this.maxRpm;
+    const worstLevel = context?.world?.flywheels?.getWorstWarningState?.().level;
+    this.inBand = rpm >= this.minRpm && rpm <= this.maxRpm && worstLevel !== 'redline';
     this.active = this.inBand;
     if (this.inBand) {
       this.dwellSec += dt;

@@ -300,6 +300,10 @@ export class HUDController {
       this.el.btnPause.textContent = state === GAME_STATES.PAUSED ? 'Resume' : 'Pause';
     }
 
+    if (state === GAME_STATES.LEVEL_SELECT) {
+      this._renderLevelGrid();
+    }
+
     this._setOverlayVisibility(this.el.overlayMenu, state === GAME_STATES.MENU);
     this._setOverlayVisibility(this.el.overlayLevels, state === GAME_STATES.LEVEL_SELECT);
     this._setOverlayVisibility(this.el.overlayPause, state === GAME_STATES.PAUSED);

@@ -108,6 +108,10 @@ export class EngineWorld {
     this.moveBudget = levelConfig?.moveBudget ?? 12;
     this.movesUsed = 0;
 
+    const band = levelConfig?.targetRpmBand || { min: 110, max: 160 };
+    const stageRedlineRpm = Math.max(PHYSICS.DEFAULT_REDLINE_RPM, band.max + 8);
+    const stageMaxRpm = Math.max(PHYSICS.DEFAULT_MAX_RPM, stageRedlineRpm + 42);
+
     // 1. Coupled Flywheels (FW-A driven on left, FW-B monitored on right)
     const primaryWheel = this.flywheels.add({
       id: 'fw-main',
@@ -117,9 +121,9 @@ export class EngineWorld {
       radius: 56,
       inertia: 1.2,
       damping: 0.18,
-      maxRpm: PHYSICS.DEFAULT_MAX_RPM,
+      maxRpm: stageMaxRpm,
       warningRpm: PHYSICS.DEFAULT_WARNING_RPM,
-      redlineRpm: PHYSICS.DEFAULT_REDLINE_RPM,
+      redlineRpm: stageRedlineRpm,
       initialRpm: 0,
       isPrimary: true,
       spokeCount: 5,
@@ -133,9 +137,9 @@ export class EngineWorld {
       radius: 46,
       inertia: 0.85,
       damping: 0.2,
-      maxRpm: PHYSICS.DEFAULT_MAX_RPM,
+      maxRpm: stageMaxRpm,
       warningRpm: PHYSICS.DEFAULT_WARNING_RPM,
-      redlineRpm: PHYSICS.DEFAULT_REDLINE_RPM,
+      redlineRpm: stageRedlineRpm,
       initialRpm: 0,
       isPrimary: false,
       spokeCount: 4,
@@ -237,7 +241,6 @@ export class EngineWorld {
       })
     );
 
-    const band = levelConfig?.targetRpmBand || { min: 110, max: 160 };
     this.objects.add(
       new TachometerSensor({
         id: 'sensor-main',

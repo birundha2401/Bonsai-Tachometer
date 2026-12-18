@@ -442,6 +442,33 @@ test('EngineWorld triggers movesExhausted when 0 moves remain and equilibrium is
     if (world.equilibriumAchieved) break;
   }
   assert(world.equilibriumAchieved, 'Reachable target RPM at 0 moves should achieve equilibrium');
+
+  // Redline on another wheel must prevent banking dwellSec or winning
+  world.loadStageShell(LEVEL_MANIFEST[0]);
+  const fwA3 = world.flywheels.getById('fw-main');
+  const fwB3 = world.flywheels.getById('fw-aux');
+  const sensor3 = world.objects.getById('sensor-main');
+  for (let i = 0; i < 150; i++) {
+    fwA3.setRpm(265); // redline on fwA
+    fwB3.setRpm(135); // inside S-01 target band on fwB
+    world.flywheels.update(1 / 60);
+    world.objects.update(1 / 60, { world });
+    world._evaluateSafetyAndTargets(1 / 60);
+  }
+  assert(sensor3.dwellSec === 0, 'Dwell timer must not advance while another flywheel is redlining');
+  assert(!world.equilibriumAchieved, 'Cannot win while any flywheel is in redline');
+
+  // Stage S-05 upper target band (248 RPM) should not falsely trip redline
+  world.loadStageShell(LEVEL_MANIFEST[4]);
+  const fwB5 = world.flywheels.getById('fw-aux');
+  for (let i = 0; i < 150; i++) {
+    fwB5.setRpm(248);
+    world.flywheels.update(1 / 60);
+    world.objects.update(1 / 60, { world });
+    world._evaluateSafetyAndTargets(1 / 60);
+    if (world.equilibriumAchieved) break;
+  }
+  assert(world.equilibriumAchieved && !world.redlineTripped, 'S-05 target band 248 RPM should win cleanly');
 });
 
 // 9. InteractiveObject & GovernorControl behaviors
