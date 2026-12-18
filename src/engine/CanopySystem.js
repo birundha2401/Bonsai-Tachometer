@@ -262,6 +262,13 @@ export class CanopySystem {
     }
   }
 
+  clearHover() {
+    if (this.hoveredPad) {
+      this.hoveredPad.hovered = false;
+      this.hoveredPad = null;
+    }
+  }
+
   handlePointer(pointer, { onPrune } = {}) {
     const hit = pointer.inside ? this.pickAt(pointer.x, pointer.y) : null;
     if (hit !== this.hoveredPad) {

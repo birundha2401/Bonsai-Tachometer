@@ -21,12 +21,21 @@ export class BonsaiTachometerApp {
 
     this.eventBus = new EventBus();
     this.canvasManager = new CanvasManager(this.canvas, this.stageFrame);
-    this.input = new InputManager(this.canvas, this.canvasManager);
     this.gameState = new GameState(this.eventBus, GAME_STATES.MENU);
+    this.input = new InputManager(this.canvas, this.canvasManager, {
+      isGameplayActive: () => this.gameState.isPlayable(),
+    });
     this.levelManager = new LevelManager(this.eventBus);
     this.world = new EngineWorld(this.eventBus);
     this.gameState.registerState(GAME_STATES.MENU, {
       onEnter: () => this.world.clear(),
+    });
+    this.gameState.registerState(GAME_STATES.PLAYING, {
+      onEnter: () => {
+        if (typeof document !== 'undefined' && document.activeElement?.tagName === 'BUTTON') {
+          document.activeElement.blur();
+        }
+      },
     });
     this.renderer = new Renderer(this.canvasManager);
     this.hud = new HUDController({

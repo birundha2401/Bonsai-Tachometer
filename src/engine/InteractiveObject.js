@@ -469,6 +469,13 @@ export class InteractiveObjectSystem {
     return null;
   }
 
+  clearHover() {
+    if (this.hoveredObject) {
+      this.hoveredObject.onHoverExit();
+      this.hoveredObject = null;
+    }
+  }
+
   /**
    * Process pointer hover, click, and drag interactions.
    * @param {Object} pointer

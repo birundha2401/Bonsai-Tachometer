@@ -7,10 +7,12 @@ export class InputManager {
   /**
    * @param {HTMLCanvasElement} canvas
    * @param {{ clientToLogical: (x: number, y: number) => { x: number, y: number } }} canvasManager
+   * @param {{ isGameplayActive?: () => boolean }} [options]
    */
-  constructor(canvas, canvasManager) {
+  constructor(canvas, canvasManager, options = {}) {
     this.canvas = canvas;
     this.canvasManager = canvasManager;
+    this.isGameplayActive = options.isGameplayActive || (() => false);
 
     /** @type {Set<string>} */
     this.keysDown = new Set();
@@ -46,7 +48,8 @@ export class InputManager {
     this._onKeyDown = this._handleKeyDown.bind(this);
     this._onKeyUp = this._handleKeyUp.bind(this);
     this._onPointerDown = this._handlePointerDown.bind(this);
-    this._onPointerMove = this._handlePointerMove.bind(this);
+    this._onCanvasPointerMove = this._handleCanvasPointerMove.bind(this);
+    this._onWindowPointerMove = this._handleWindowPointerMove.bind(this);
     this._onPointerUp = this._handlePointerUp.bind(this);
     this._onPointerLeave = this._handlePointerLeave.bind(this);
     this._onWheel = this._handleWheel.bind(this);
@@ -62,7 +65,8 @@ export class InputManager {
     window.addEventListener('blur', this._onBlur);
 
     this.canvas.addEventListener('pointerdown', this._onPointerDown);
-    this.canvas.addEventListener('pointermove', this._onPointerMove);
+    this.canvas.addEventListener('pointermove', this._onCanvasPointerMove);
+    window.addEventListener('pointermove', this._onWindowPointerMove);
     window.addEventListener('pointerup', this._onPointerUp);
     window.addEventListener('pointercancel', this._onPointerUp);
     this.canvas.addEventListener('pointerleave', this._onPointerLeave);
@@ -71,9 +75,13 @@ export class InputManager {
   }
 
   _handleKeyDown(event) {
+    if (event.ctrlKey || event.metaKey || event.altKey) {
+      return;
+    }
+
     if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.code)) {
       const targetTag = event.target?.tagName;
-      if (targetTag !== 'BUTTON' && targetTag !== 'INPUT') {
+      if (this.isGameplayActive() || (targetTag !== 'BUTTON' && targetTag !== 'INPUT')) {
         event.preventDefault();
       }
     }
@@ -92,12 +100,21 @@ export class InputManager {
   }
 
   _updatePointerCoords(event) {
+    const rect = this.canvas.getBoundingClientRect();
+    const insideCanvas =
+      rect.width > 0 &&
+      rect.height > 0 &&
+      event.clientX >= rect.left &&
+      event.clientX <= rect.right &&
+      event.clientY >= rect.top &&
+      event.clientY <= rect.bottom;
+
     const logical = this.canvasManager.clientToLogical(event.clientX, event.clientY);
     this.pointer.x = logical.x;
     this.pointer.y = logical.y;
     this.pointer.dx = this.pointer.x - this.pointer.prevX;
     this.pointer.dy = this.pointer.y - this.pointer.prevY;
-    this.pointer.inside = true;
+    this.pointer.inside = insideCanvas;
 
     if (this.pointer.isDown && !this.pointer.isDragging) {
       const moveSq =
@@ -110,6 +127,9 @@ export class InputManager {
   }
 
   _handlePointerDown(event) {
+    if (typeof document !== 'undefined' && document.activeElement?.tagName === 'BUTTON') {
+      document.activeElement.blur();
+    }
     this._updatePointerCoords(event);
     const button = typeof event.button === 'number' ? event.button : 0;
 
@@ -127,8 +147,14 @@ export class InputManager {
     this.pointer.isDown = true;
   }
 
-  _handlePointerMove(event) {
+  _handleCanvasPointerMove(event) {
     this._updatePointerCoords(event);
+  }
+
+  _handleWindowPointerMove(event) {
+    if (this.pointer.isDown && event.target !== this.canvas) {
+      this._updatePointerCoords(event);
+    }
   }
 
   _handlePointerUp(event) {
@@ -236,7 +262,8 @@ export class InputManager {
     window.removeEventListener('blur', this._onBlur);
 
     this.canvas.removeEventListener('pointerdown', this._onPointerDown);
-    this.canvas.removeEventListener('pointermove', this._onPointerMove);
+    this.canvas.removeEventListener('pointermove', this._onCanvasPointerMove);
+    window.removeEventListener('pointermove', this._onWindowPointerMove);
     window.removeEventListener('pointerup', this._onPointerUp);
     window.removeEventListener('pointercancel', this._onPointerUp);
     this.canvas.removeEventListener('pointerleave', this._onPointerLeave);

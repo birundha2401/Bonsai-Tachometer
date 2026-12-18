@@ -60,8 +60,12 @@ export class GovernorControl {
     return true;
   }
 
+  clearHover() {
+    this.hoveredControl = null;
+  }
+
   _getSliderRect() {
-    return { x: this.x + 18, y: this.y + 42, width: this.width - 36, height: 28 };
+    return { x: this.x + 10, y: this.y + 40, width: this.width - 20, height: 32 };
   }
 
   _getRatioDownRect() {

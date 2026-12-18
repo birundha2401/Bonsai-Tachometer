@@ -41,6 +41,7 @@ export class EngineWorld {
     this.movesExhausted = false;
     this.equilibriumAchieved = false;
     this._movesExhaustedTimer = 0;
+    this._wheelAccumulator = 0;
   }
 
   clear() {
@@ -60,6 +61,7 @@ export class EngineWorld {
     this.movesExhausted = false;
     this.equilibriumAchieved = false;
     this._movesExhaustedTimer = 0;
+    this._wheelAccumulator = 0;
   }
 
   getMovesRemaining() {
@@ -344,12 +346,25 @@ export class EngineWorld {
     return true;
   }
 
+  _clearFlywheelHover() {
+    for (const fw of this.flywheels.getAll()) {
+      fw.isHovered = false;
+    }
+  }
+
+  _selectFlywheel(fw) {
+    if (!fw) return;
+    this.selectedFlywheelId = fw.id;
+    for (const item of this.flywheels.getAll()) {
+      item.isSelected = item.id === fw.id;
+    }
+  }
+
   _handleInput(input) {
     if (!input) return;
     const pointer = input.getPointer();
 
-    // 1. Governor Control Deck pointer interaction
-    this.governorControl?.handlePointer(pointer, {
+    const governorCallbacks = {
       canSpendMove: (cost) => this.hasMovesRemaining(cost),
       onGovernorCommit: (notchIndex, drive) => {
         if (!this.consumeMove(1)) {
@@ -363,48 +378,82 @@ export class EngineWorld {
       },
       onClutchToggle: () => {
         this.consumeMove(1);
+        const clutch = this.objects.getById('clutch-main');
+        if (clutch) {
+          this.eventBus.emit(EVENTS.OBJECT_INTERACTED, { object: clutch });
+        }
       },
-    });
+    };
 
-    // 2. Canopy pruning via pointer click (only if not clicking governor deck)
-    const clickingGovernor = Boolean(this.governorControl?.hoveredControl || this.governorControl?.draggingSlider);
-    if (!clickingGovernor) {
-      this.canopy.handlePointer(pointer, {
-        onPrune: (pad) => this._tryPrunePad(pad),
-      });
-    }
+    const objectCallbacks = {
+      canSpendMove: (cost) => this.hasMovesRemaining(cost),
+      onAction: (obj) => {
+        if (obj.moveCost > 0 && !this.consumeMove(obj.moveCost)) {
+          return;
+        }
+        this.eventBus.emit(EVENTS.OBJECT_INTERACTED, { object: obj });
+      },
+    };
 
-    // 3. Flywheel hover, click selection, and mouse wheel speed governance
-    const hoveredFw = pointer.inside ? this.flywheels.pickAt(pointer.x, pointer.y) : null;
-    for (const fw of this.flywheels.getAll()) {
-      fw.isHovered = fw === hoveredFw;
-    }
+    // 1. Active drags retain exclusive pointer capture until release
+    if (this.governorControl?.draggingSlider) {
+      this.governorControl.handlePointer(pointer, governorCallbacks);
+      this.canopy.clearHover();
+      this.objects.clearHover();
+      this._clearFlywheelHover();
+    } else if (this.objects.draggedObject) {
+      this.objects.handlePointer(pointer, objectCallbacks);
+      this.governorControl?.clearHover();
+      this.canopy.clearHover();
+      this._clearFlywheelHover();
+    } else {
+      // 2. Governor Control Deck pointer interaction
+      this.governorControl?.handlePointer(pointer, governorCallbacks);
+      const overGovernor = Boolean(
+        this.governorControl?.hoveredControl || this.governorControl?.draggingSlider
+      );
 
-    if (pointer.justPressed && hoveredFw && !this.canopy.hoveredPad && !clickingGovernor) {
-      this.selectedFlywheelId = hoveredFw.id;
+      // 3. Canopy pruning via pointer click (only if not over governor deck)
+      if (!overGovernor) {
+        this.canopy.handlePointer(pointer, {
+          onPrune: (pad) => this._tryPrunePad(pad),
+        });
+      } else {
+        this.canopy.clearHover();
+      }
+
+      // 4. Interactive objects (WindValve, ClutchSwitch, StoneBumper)
+      if (!overGovernor && !this.canopy.hoveredPad) {
+        this.objects.handlePointer(pointer, objectCallbacks);
+      } else {
+        this.objects.clearHover();
+      }
+
+      // 5. Flywheel hover & click selection (only if not over higher-priority controls)
+      const pointerBusy = Boolean(
+        overGovernor ||
+          this.canopy.hoveredPad ||
+          this.objects.hoveredObject ||
+          this.objects.draggedObject
+      );
+      const hoveredFw =
+        pointer.inside && !pointerBusy ? this.flywheels.pickAt(pointer.x, pointer.y) : null;
       for (const fw of this.flywheels.getAll()) {
-        fw.isSelected = fw.id === hoveredFw.id;
+        fw.isHovered = fw === hoveredFw;
+      }
+
+      if (pointer.justPressed && hoveredFw && !pointerBusy) {
+        this._selectFlywheel(hoveredFw);
       }
     }
 
-    // 4. Interactive objects (WindValve, ClutchSwitch, StoneBumper)
-    if (!clickingGovernor && !this.canopy.hoveredPad) {
-      this.objects.handlePointer(pointer, {
-        canSpendMove: (cost) => this.hasMovesRemaining(cost),
-        onAction: (obj) => {
-          if (obj.moveCost > 0 && !this.consumeMove(obj.moveCost)) {
-            return;
-          }
-          this.eventBus.emit(EVENTS.OBJECT_INTERACTED, { object: obj });
-        },
-      });
-    }
-
-    // 5. Keyboard Controls for Shaft Governing, Flywheel Trim, Ratio, Clutch, and Canopy Pruning
-    if (input.wasPressed(INPUT_ACTIONS.GOVERNOR_UP)) {
-      this._tryStepGovernor(1);
-    } else if (input.wasPressed(INPUT_ACTIONS.GOVERNOR_DOWN)) {
-      this._tryStepGovernor(-1);
+    // 6. Keyboard Controls for Shaft Governing, Flywheel Trim, Ratio, Clutch, and Canopy Pruning
+    if (!this.governorControl?.draggingSlider) {
+      if (input.wasPressed(INPUT_ACTIONS.GOVERNOR_UP)) {
+        this._tryStepGovernor(1);
+      } else if (input.wasPressed(INPUT_ACTIONS.GOVERNOR_DOWN)) {
+        this._tryStepGovernor(-1);
+      }
     }
 
     if (input.wasPressed(INPUT_ACTIONS.RATIO_UP)) {
@@ -430,14 +479,25 @@ export class EngineWorld {
       if (list.length > 0) {
         const idx = list.findIndex((fw) => fw.id === this.selectedFlywheelId);
         const next = list[(idx + 1) % list.length];
-        this.selectedFlywheelId = next.id;
-        for (const fw of list) {
-          fw.isSelected = fw.id === next.id;
-        }
+        this._selectFlywheel(next);
       }
     }
 
-    // Discrete manual flywheel trim impulse (A/D or Left/Right) + Mouse Wheel
+    // Mouse wheel governor stepping (accumulated so trackpad micro-scrolls step 1 notch cleanly)
+    const wheel = input.getWheelDelta();
+    if (wheel !== 0 && pointer.inside && !this.governorControl?.draggingSlider) {
+      this._wheelAccumulator += wheel;
+      const threshold = 40;
+      if (Math.abs(this._wheelAccumulator) >= threshold) {
+        const dir = this._wheelAccumulator < 0 ? 1 : -1;
+        this._wheelAccumulator = 0;
+        this._tryStepGovernor(dir);
+      }
+    } else if (!pointer.inside) {
+      this._wheelAccumulator = 0;
+    }
+
+    // Discrete manual flywheel trim impulse (A/D or Left/Right)
     const selectedFw =
       this.flywheels.getById(this.selectedFlywheelId) || this.flywheels.getPrimary();
     if (selectedFw) {
@@ -445,11 +505,6 @@ export class EngineWorld {
         selectedFw.applyAngularImpulse(6.5);
       } else if (input.wasPressed(INPUT_ACTIONS.SPIN_CCW) && this.consumeMove(1)) {
         selectedFw.applyAngularImpulse(-6.5);
-      }
-
-      const wheel = input.getWheelDelta();
-      if (wheel !== 0 && pointer.inside) {
-        this._tryStepGovernor(wheel < 0 ? 1 : -1);
       }
     }
   }
