@@ -25,6 +25,9 @@ export class BonsaiTachometerApp {
     this.gameState = new GameState(this.eventBus, GAME_STATES.MENU);
     this.levelManager = new LevelManager(this.eventBus);
     this.world = new EngineWorld(this.eventBus);
+    this.gameState.registerState(GAME_STATES.MENU, {
+      onEnter: () => this.world.clear(),
+    });
     this.renderer = new Renderer(this.canvasManager);
     this.hud = new HUDController({
       eventBus: this.eventBus,
@@ -44,6 +47,7 @@ export class BonsaiTachometerApp {
 
   boot() {
     document.addEventListener('visibilitychange', this._onVisibilityChange);
+    this.canvasManager.resize();
     this.hud.sync();
     this.loop.start();
   }
@@ -53,6 +57,7 @@ export class BonsaiTachometerApp {
       this.levelManager.selectLevelById(levelId);
     }
     const level = this.levelManager.prepareActiveStage();
+    this.canvasManager.resize();
     this.world.loadStageShell(level);
     this.gameState.transition(GAME_STATES.PLAYING);
   }

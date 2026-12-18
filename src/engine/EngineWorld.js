@@ -50,6 +50,9 @@ export class EngineWorld {
     this.objects.clear();
     this.collisions.clear();
     this.governorControl = null;
+    this.activeLevel = null;
+    this.moveBudget = 0;
+    this.movesUsed = 0;
     this.activeContacts = [];
     this.selectedFlywheelId = null;
     this.lastWarningLevel = 'normal';

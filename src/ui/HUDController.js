@@ -148,6 +148,9 @@ export class HUDController {
         this._renderLevelGrid();
         this.sync();
       }),
+      this.eventBus.on(EVENTS.LEVEL_RESET, () => {
+        this._renderLevelGrid();
+      }),
       this.eventBus.on(EVENTS.HUD_UPDATED, (snapshot) => {
         this.syncHudMetrics(snapshot);
       }),

@@ -28,13 +28,16 @@ export class CanvasManager {
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(this._handleResize);
       this.resizeObserver.observe(this.container);
-    } else {
-      window.addEventListener('resize', this._handleResize);
     }
+    window.addEventListener('resize', this._handleResize);
   }
 
   resize() {
-    const rect = this.container.getBoundingClientRect();
+    const canvasRect = this.canvas.getBoundingClientRect();
+    const rect =
+      canvasRect.width > 0 && canvasRect.height > 0
+        ? canvasRect
+        : this.container.getBoundingClientRect();
     const cssWidth = Math.max(1, Math.floor(rect.width));
     const cssHeight = Math.max(1, Math.floor(rect.height));
 
@@ -47,6 +50,7 @@ export class CanvasManager {
    * Prepare transform matrix so all drawing uses the fixed 1280x720 logical space.
    */
   beginFrame() {
+    if (!this.ctx) return;
     const scaleX = this.canvas.width / this.logicalWidth;
     const scaleY = this.canvas.height / this.logicalHeight;
     this.ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
@@ -74,8 +78,7 @@ export class CanvasManager {
   destroy() {
     if (this.resizeObserver) {
       this.resizeObserver.disconnect();
-    } else {
-      window.removeEventListener('resize', this._handleResize);
     }
+    window.removeEventListener('resize', this._handleResize);
   }
 }
