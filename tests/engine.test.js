@@ -467,6 +467,19 @@ test('InteractiveObject subclasses and GovernorControl respond accurately', () =
   const gov = new GovernorControl({ targetShaft: shaft, initialNotchIndex: 2 });
   assertClose(gov.getNotchValue(), 0.5, 1e-6, 'Initial governor notch 50%');
   assert(gov.stepNotch(1) && gov.getNotchValue() === 0.75, 'Governor steps to 75%');
+  assert(gov.stepNotch(1) && gov.getNotchValue() === 1.0, 'Governor steps to 100%');
+  assert(!gov.stepNotch(1), 'Governor clamps at 100%');
+  assert(gov.setNotchIndex(0) && gov.getNotchValue() === 0, 'Governor reaches 0% notch');
+  assert(gov.setNotchIndex(1) && gov.getNotchValue() === 0.25, 'Governor reaches 25% notch');
+
+  // Verify all 4 gear ratios step up and down cleanly
+  assert(shaft.gearRatio === 1.0, 'Initial shaft gearRatio is 1.0');
+  assert(shaft.stepGearRatio(-1) && shaft.gearRatio === 0.75, 'Gear ratio steps to 0.75x');
+  assert(!shaft.stepGearRatio(-1), 'Gear ratio clamps at 0.75x');
+  assert(shaft.stepGearRatio(1) && shaft.gearRatio === 1.0, 'Gear ratio steps to 1.0x');
+  assert(shaft.stepGearRatio(1) && shaft.gearRatio === 1.25, 'Gear ratio steps to 1.25x');
+  assert(shaft.stepGearRatio(1) && shaft.gearRatio === 1.5, 'Gear ratio steps to 1.5x');
+  assert(!shaft.stepGearRatio(1), 'Gear ratio clamps at 1.5x');
 });
 
 // 10. HUDController real-time metrics & overlay synchronization

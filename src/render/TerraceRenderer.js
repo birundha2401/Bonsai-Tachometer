@@ -25,6 +25,8 @@ export class TerraceRenderer {
     this._cachedTint = null;
 
     this.motes = this._createMotes(40);
+    this._needleRatio = 0;
+    this._lastNeedleTime = null;
   }
 
   _createMotes(count) {
@@ -484,8 +486,20 @@ export class TerraceRenderer {
       ctx.stroke();
     }
 
-    // Live needle angle driven by flywheel speed (+ vibration at redline)
-    const sweepAngle = startAngle + sweepSpan * clampedRatio;
+    // Live needle angle smoothly eased toward flywheel speed (+ vibration at redline)
+    const dt =
+      this._lastNeedleTime === null
+        ? 0
+        : Math.min(0.05, Math.max(0, elapsedSec - this._lastNeedleTime));
+    this._lastNeedleTime = elapsedSec;
+    if (dt > 0) {
+      const alpha = 1 - Math.exp(-14 * dt);
+      this._needleRatio += (clampedRatio - this._needleRatio) * alpha;
+    } else {
+      this._needleRatio = clampedRatio;
+    }
+
+    const sweepAngle = startAngle + sweepSpan * this._needleRatio;
     const jitter = isRedline ? Math.sin(elapsedSec * 38) * 0.045 : Math.sin(elapsedSec * 1.5) * 0.01;
     const needleAngle = sweepAngle + jitter;
     ctx.strokeStyle = isRedline ? TERRACE_PALETTE.redline : '#b85a42';

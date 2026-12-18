@@ -399,7 +399,9 @@ export class EngineWorld {
       onClutchToggle: () => {
         this.consumeMove(1);
         const clutch = this.objects.getById('clutch-main');
-        if (clutch) {
+        const shaft = this.shafts.getById('shaft-main');
+        if (clutch && shaft) {
+          clutch.active = shaft.engaged;
           this.eventBus.emit(EVENTS.OBJECT_INTERACTED, { object: clutch });
         }
       },
